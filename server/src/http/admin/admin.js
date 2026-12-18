@@ -907,6 +907,379 @@ defineView("folders", {
   },
 });
 
+// ---------- Posters & subtitles ----------
+
+/** A link that leaves the page: a new tab, and the other site learns nothing about this one. */
+const outLink = (href, text) => el("a", { href, text, target: "_blank", rel: "noopener noreferrer" });
+
+/**
+ * A field for a secret the server keeps. A stored one comes back as the mask and is shown locked with "Change".
+ * A key is typed as plain text, so a pasted one can be checked by eye; `hidden` is for a password, which is typed
+ * as dots and never offered to, or filled in by, the browser's saved passwords.
+ */
+function secretField(id, label, { hidden = false } = {}) {
+  const input = el("input", {
+    class: "input",
+    id,
+    type: hidden ? "password" : "text",
+    attrs: { autocomplete: hidden ? "new-password" : "off", spellcheck: "false" },
+  });
+  const change = button(
+    "Change",
+    () => {
+      set("");
+      input.focus();
+    },
+    "quiet",
+  );
+  function set(stored) {
+    const locked = stored === L.MASK;
+    input.value = stored;
+    input.readOnly = locked;
+    change.hidden = !locked;
+  }
+  set("");
+  const row = el("div", { class: "field" }, [
+    el("label", { attrs: { for: id }, text: label }),
+    el("div", { class: "with-action" }, [input, change]),
+  ]);
+  return { row, input, set };
+}
+
+/** A line under a form that says how the last save went. */
+function formNote() {
+  const note = el("p", { class: "small", hidden: true, attrs: { role: "status" } });
+  const say = (text, tone = "muted") => {
+    note.textContent = text;
+    note.className = "small " + (tone === "danger" ? "danger-text" : tone === "ok" ? "ok-text" : "muted");
+    note.hidden = !text;
+  };
+  return Object.assign(note, { say });
+}
+
+/** The TMDB key: how to get one, the field, "Check and save". The key is checked before it is saved. */
+function tmdbKeyForm(onSaved = () => {}) {
+  const key = secretField("tmdb-key", "Your TMDB key");
+  const note = formNote();
+  const save = button("Check and save", async () => {
+    const value = key.input.value.trim();
+    key.input.removeAttribute("aria-invalid");
+    if (!L.secretChanged(value)) return void note.say(value ? "This key is already saved." : "Paste your key first.", value ? "muted" : "danger");
+    let result;
+    try {
+      result = (await api("tmdb/check", { method: "POST", body: { key: value } })).result;
+    } catch (err) {
+      return void toastError("Couldn't check the key.", err);
+    }
+    if (result === "rejected") {
+      key.input.setAttribute("aria-invalid", "true");
+      return void note.say("TMDB did not accept this key", "danger");
+    }
+    try {
+      await api("config", { method: "PUT", body: { tmdbApiKey: value } });
+    } catch (err) {
+      return void toastError("Couldn't save the key.", err);
+    }
+    key.set(L.MASK);
+    if (result === "ok") {
+      note.say("");
+      toast("Saved");
+    } else note.say("Saved, but couldn't check it: no connection to TMDB");
+    await refreshStatus();
+    refreshUnmatched();
+    onSaved();
+  });
+  api("config")
+    .then((c) => key.set(c.tmdbApiKey))
+    .catch((err) => toastError("Couldn't load the saved key.", err));
+  return el("div", { class: "stack" }, [
+    el("ol", { class: "steps-list" }, [
+      el("li", {}, ["Make a free account at ", outLink("https://www.themoviedb.org/signup", "themoviedb.org"), "."]),
+      el("li", {}, ["Open ", outLink("https://www.themoviedb.org/settings/api", "Settings, then API"), " and ask for a key for personal use."]),
+      el("li", { text: "Copy the key it gives you and paste it here." }),
+    ]),
+    key.row,
+    el("div", { class: "actions" }, [save]),
+    note,
+  ]);
+}
+
+/** The OpenSubtitles account. Only what was changed is sent, so the stored key and password stay as they are. */
+function subtitlesForm(onSaved = () => {}) {
+  const key = secretField("os-key", "OpenSubtitles key");
+  const username = el("input", { class: "input", id: "os-username", type: "text", attrs: { autocomplete: "off", spellcheck: "false" } });
+  const password = secretField("os-password", "Password", { hidden: true });
+  const note = formNote();
+  const save = button("Save", async () => {
+    const body = { username: username.value.trim() };
+    const newKey = key.input.value.trim();
+    if (L.secretChanged(newKey)) body.apiKey = newKey;
+    if (L.secretChanged(password.input.value)) body.password = password.input.value;
+    try {
+      await api("config", { method: "PUT", body: { opensubtitles: body } });
+    } catch (err) {
+      return void toastError("Couldn't save the subtitle settings.", err);
+    }
+    toast("Saved");
+    await load();
+    await refreshStatus();
+    if (state.status.opensubtitlesConfigured) onSaved();
+    else note.say("Saved. Subtitle search turns on once a key is filled in.");
+  });
+  async function load() {
+    const c = await api("config");
+    key.set(c.opensubtitles.apiKey);
+    username.value = c.opensubtitles.username;
+    password.set(c.opensubtitles.password);
+  }
+  load().catch((err) => toastError("Couldn't load the subtitle settings.", err));
+  return el("div", { class: "stack" }, [
+    el("p", { class: "muted" }, [
+      "Needs a free ",
+      outLink("https://www.opensubtitles.com/consumers", "OpenSubtitles account"),
+      ". Its key is on the same page, under API consumers.",
+    ]),
+    key.row,
+    el("div", { class: "field" }, [el("label", { attrs: { for: "os-username" }, text: "Username" }), username]),
+    password.row,
+    el("div", { class: "actions" }, [save]),
+    note,
+  ]);
+}
+
+defineView("services", {
+  render(container) {
+    const badge = () => el("span", { class: "state-badge" });
+    const postersState = badge();
+    const subtitlesState = badge();
+    const paint = (node, on) => {
+      node.textContent = on ? "On" : "Not set up";
+      node.classList.toggle("on", on);
+    };
+    const update = () => {
+      paint(postersState, state.status.tmdbConfigured);
+      paint(subtitlesState, state.status.opensubtitlesConfigured);
+    };
+    container.append(
+      pageHead("Posters & subtitles", "Two free services make the library look and work its best on the TV."),
+      el("section", { class: "panel" }, [
+        el("div", { class: "panel-title" }, [el("h2", { text: "Posters and descriptions" }), postersState]),
+        el("p", {
+          class: "muted",
+          text: "TMDB is a free online catalogue of shows and movies. With a key from it, Pixel Pantry shows posters, descriptions and episode names on the TV.",
+        }),
+        tmdbKeyForm(),
+      ]),
+      el("section", { class: "panel" }, [
+        el("div", { class: "panel-title" }, [el("h2", { text: "Subtitle search" }), subtitlesState]),
+        el("p", { class: "muted", text: "With OpenSubtitles, the TV app can look for subtitles and download them with one button." }),
+        subtitlesForm(),
+      ]),
+    );
+    update();
+    whileOpen(onStatus(update));
+  },
+});
+
+// ---------- Needs a look ----------
+
+const yearText = (year) => (year ? " (" + year + ")" : "");
+
+/** A poster, or a plain tile with the title when there is none or it does not load. */
+function posterBox(posterPath, title) {
+  const tile = () => el("span", { class: "poster-tile", text: title });
+  const url = L.posterUrl(posterPath);
+  if (!url) return el("span", { class: "poster" }, [tile()]);
+  const img = el("img", { src: url, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
+  const box = el("span", { class: "poster" }, [img]);
+  img.addEventListener("error", () => box.replaceChildren(tile()));
+  return box;
+}
+
+/**
+ * One title the scanner could not place, or was unsure about. `start()` runs its first search (the view calls it
+ * when the card scrolls into sight); `done` turns true once the owner has picked.
+ */
+function reviewCard(entry) {
+  const body = el("div", { class: "stack" });
+  const card = { el: null, done: false, started: false, start };
+  const where = [CATEGORY_LABELS[entry.category] || entry.category, entry.type === "show" ? plural(entry.fileCount, "file", "files") : null]
+    .filter(Boolean)
+    .join(", ");
+  card.el = el("article", { class: "panel review-card" }, [
+    el("header", {}, [el("h2", { text: entry.parsedTitle }), el("p", { class: "muted small", text: where })]),
+    body,
+  ]);
+
+  const query = el("input", { class: "input", type: "search", value: entry.parsedTitle, attrs: { "aria-label": "Search by another name" } });
+  query.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") search(query.value);
+  });
+  const searchRow = el("div", { class: "paste-row" }, [query, button("Search", () => search(query.value), "secondary")]);
+
+  async function choose(tmdbId, title, year) {
+    const before = [...body.childNodes];
+    body.replaceChildren(el("p", { class: "muted", text: "Saving…" }));
+    try {
+      await api("match", { method: "POST", body: { type: entry.type, id: entry.id, tmdbId } });
+    } catch (err) {
+      body.replaceChildren(...before);
+      return void toastError("Couldn't save that choice.", err);
+    }
+    card.done = true;
+    body.replaceChildren(
+      el("p", {}, [
+        el("span", { class: "ok-text", text: "Got it: " + title + yearText(year) }),
+        el("span", { class: "muted", text: " Fetching its poster and details…" }),
+      ]),
+    );
+    // the choice starts a check for new files, and the list is fetched again when that ends; a check so short
+    // that it is already over would never be seen ending, so fetch the list now
+    await refreshStatus();
+    if (!L.scanning(state.status)) refreshUnmatched();
+  }
+
+  function candidate(r) {
+    const different = r.originalTitle && r.originalTitle !== r.title;
+    return el("button", { type: "button", class: "candidate", on: { click: () => choose(r.id, r.title, r.year) } }, [
+      posterBox(r.posterPath, r.title),
+      el("b", { text: r.title }),
+      different ? el("span", { class: "muted small", text: r.originalTitle }) : null,
+      el("span", { class: "muted small", text: r.year ? String(r.year) : "Year unknown" }),
+    ]);
+  }
+
+  async function search(text) {
+    const q = String(text).trim();
+    if (!q) return;
+    card.started = true;
+    body.replaceChildren(el("p", { class: "muted", text: "Looking up “" + q + "”…" }));
+    let results;
+    try {
+      results = await api("tmdb/search?" + new URLSearchParams({ type: entry.type === "show" ? "tv" : "movie", q }));
+    } catch (err) {
+      query.value = q;
+      return void body.replaceChildren(
+        el("p", { class: "danger-text", text: "Couldn't look that up. " + err.message }),
+        searchRow,
+      );
+    }
+    query.value = q;
+    if (!results.length) {
+      return void body.replaceChildren(el("p", { text: "TMDB has nothing called “" + q + "”. Try a shorter or different name." }), searchRow);
+    }
+    const other = button(
+      "None of these",
+      () => {
+        other.replaceWith(searchRow);
+        query.focus();
+        query.select();
+      },
+      "quiet",
+    );
+    body.replaceChildren(
+      el("p", { text: "Which one is it?" }),
+      el("div", { class: "candidates" }, results.slice(0, 5).map(candidate)),
+      el("div", {}, [other]),
+    );
+  }
+
+  function guess() {
+    card.started = true;
+    const name = entry.matchedTitle + yearText(entry.year);
+    body.replaceChildren(
+      el("div", { class: "guess" }, [
+        posterBox(entry.posterPath, entry.matchedTitle),
+        el("div", { class: "stack" }, [
+          el("p", {}, [el("b", { text: "Is this " + name + "?" })]),
+          el("p", { class: "muted", text: "It's the best match TMDB had, but Pixel Pantry wasn't sure." }),
+          el("div", { class: "actions" }, [
+            button("Yes, keep it", () => choose(entry.tmdbId, entry.matchedTitle, entry.year)),
+            button("No, show others", () => search(entry.parsedTitle), "secondary"),
+          ]),
+        ]),
+      ]),
+    );
+  }
+
+  function start() {
+    if (card.started) return;
+    search(entry.parsedTitle);
+  }
+
+  // a guess needs no lookup, so it is there at once; a search waits for start(), and until then the card keeps
+  // the room its results will take, so that only the cards really in sight get started
+  if (entry.lowConfidence) guess();
+  else body.append(el("p", { class: "muted review-wait", text: "…" }));
+  return card;
+}
+
+defineView("review", {
+  render(container) {
+    const headline = el("h1");
+    const lead = el("p", { class: "lead" });
+    const setup = el("div", { class: "notice", hidden: true }, [
+      el("span", { text: "Posters and descriptions are not set up, so Pixel Pantry can't look titles up yet." }),
+      el("a", { class: "btn", href: "#/services", text: "Set up posters" }),
+    ]);
+    const list = el("div", { class: "stack review-list" });
+    container.append(el("header", { class: "head" }, [headline, lead]), setup, list);
+
+    const cards = new Map();
+    const watcher = new IntersectionObserver((seen) => {
+      for (const s of seen) {
+        if (!s.isIntersecting) continue;
+        watcher.unobserve(s.target);
+        for (const c of cards.values()) if (c.el === s.target) c.start();
+      }
+    });
+    whileOpen(() => watcher.disconnect());
+
+    const sync = () => {
+      const ready = state.status.tmdbConfigured;
+      const u = state.unmatched || { shows: [], movies: [] };
+      const entries = ready ? [...u.shows.map((e) => ({ ...e, type: "show" })), ...u.movies.map((e) => ({ ...e, type: "movie" }))] : [];
+      const total = u.shows.length + u.movies.length;
+      headline.textContent = total === 0 ? "Everything is recognised." : plural(total, "title needs a look", "titles need a look");
+      lead.textContent =
+        total === 0
+          ? "Every show and movie in your folders has its poster and details."
+          : "Pixel Pantry couldn't tell for sure which show or movie these are. Pick the right one and it gets its poster on the TV.";
+      setup.hidden = ready || total === 0;
+
+      const present = new Set();
+      for (const entry of entries) {
+        const key = entry.type + ":" + entry.id;
+        const signature = JSON.stringify(entry);
+        present.add(key);
+        const have = cards.get(key);
+        // an open card the owner may be searching in is left alone; a picked one that is still listed starts over
+        if (have && have.signature === signature && !have.done) continue;
+        const card = Object.assign(reviewCard(entry), { signature });
+        if (have) have.el.replaceWith(card.el);
+        else list.append(card.el);
+        cards.set(key, card);
+        watcher.observe(card.el);
+      }
+      for (const [key, card] of cards) {
+        if (present.has(key)) continue;
+        watcher.unobserve(card.el);
+        card.el.remove();
+        cards.delete(key);
+      }
+    };
+    sync();
+    whileOpen(onUnmatched(sync));
+    whileOpen(
+      onStatus(() => {
+        if (setup.hidden === state.status.tmdbConfigured) return;
+        sync();
+      }),
+    );
+    refreshUnmatched();
+  },
+});
+
 // ---------- start ----------
 
 function start() {
