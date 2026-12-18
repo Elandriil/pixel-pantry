@@ -126,3 +126,21 @@ test("loadConfig reads auth from the file and defaults missing auth fields to em
   writeFileSync(p, JSON.stringify({ auth: { serverId: 5 } }));
   expect(loadConfig(p).auth).toEqual({ serverId: "", pairingPin: "", clientToken: "" });
 });
+
+test("setupDone is read from the file; without it, a config with a library folder counts as done", () => {
+  const p = join(tmpDir(), "config.json");
+  const libraries = [{ id: "lib-00000001", path: "/m", category: "tv" }];
+  const cases: [unknown, boolean][] = [
+    [{}, false],
+    [{ libraries }, true],
+    [{ mediaRoot: "/m" }, true],
+    [{ setupDone: false, libraries }, false],
+    [{ setupDone: true }, true],
+    [{ setupDone: "yes" }, false],
+  ];
+  for (const [content, expected] of cases) {
+    writeFileSync(p, JSON.stringify(content));
+    expect([JSON.stringify(content), loadConfig(p).setupDone]).toEqual([JSON.stringify(content), expected]);
+  }
+  expect(DEFAULT_CONFIG.setupDone).toBe(false);
+});

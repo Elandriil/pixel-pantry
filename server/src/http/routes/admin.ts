@@ -50,6 +50,7 @@ function maskedConfig(c: Config): Omit<Config, "auth"> {
       password: mask(c.opensubtitles.password),
     },
     startWithWindows: c.startWithWindows,
+    setupDone: c.setupDone,
   };
 }
 
@@ -123,6 +124,8 @@ function mergeConfig(old: Config, body: Record<string, unknown>): Config {
       password: secret(o.password, "opensubtitles.password", old.opensubtitles.password),
     },
     startWithWindows: (sww as boolean | undefined) ?? old.startWithWindows,
+    // latched by /admin/api/setup/done, never settable here
+    setupDone: old.setupDone,
   };
 }
 
@@ -150,6 +153,8 @@ export function adminRoutes(deps: Deps): Hono<Env> {
     const scan = scanner.status();
     return c.json({
       version: "1",
+      platform: process.platform,
+      setupDone: cfg.setupDone,
       port: cfg.port,
       lanAddresses: lanAddresses(),
       libraries: cfg.libraries.map((l) => ({ ...l, found: existsSync(l.path) })),
@@ -178,6 +183,13 @@ export function adminRoutes(deps: Deps): Hono<Env> {
     if (keyChanged) repo.resetUnmatchedAttempts();
     if (keyChanged || !sameLibraries(next.libraries, old.libraries)) void scanner.scan();
     return c.json({ restartRequired: next.port !== old.port });
+  });
+
+  /** First-run setup was finished or skipped: the page lands on Home from now on. Nothing sets it back. */
+  r.post("/admin/api/setup/done", (c) => {
+    const cfg = deps.config();
+    if (!cfg.setupDone) deps.saveConfig({ ...cfg, setupDone: true });
+    return c.json({ ok: true });
   });
 
   /** A new PIN and token: every TV has to pair again (the way to lock out a device that should no longer have access). */

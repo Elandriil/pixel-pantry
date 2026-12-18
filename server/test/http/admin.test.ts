@@ -93,6 +93,7 @@ test("config GET masks secrets and PUT with masked values keeps the stored secre
     tmdbApiKey: MASK,
     opensubtitles: { apiKey: MASK, username: "me", password: MASK },
     startWithWindows: true,
+    setupDone: false,
   });
 
   const scan = spyOn(deps.scanner, "scan").mockImplementation(() => idleStatus(deps.scanner));
@@ -376,4 +377,33 @@ test("GET /admin serves the admin page", async () => {
   expect(res.status).toBe(200);
   expect(res.headers.get("Content-Type")).toContain("text/html");
   expect(await res.text()).toContain("Pixel Pantry");
+});
+
+test("setup/done latches: nothing sets it back", async () => {
+  const deps = makeDeps();
+  spyOn(deps.scanner, "scan").mockImplementation(() => idleStatus(deps.scanner));
+  const app = buildApp(deps);
+  const status = async () => (await request(app, "/admin/api/status", undefined, LOCAL)).json;
+  expect((await status()).setupDone).toBe(false);
+  expect((await status()).platform).toBe(process.platform);
+
+  const remote = await request(app, "/admin/api/setup/done", { method: "POST" }, { remoteAddr: "192.168.1.20" });
+  expect(remote.status).toBe(403);
+  expect((await status()).setupDone).toBe(false);
+
+  const done = await request(app, "/admin/api/setup/done", { method: "POST" }, LOCAL);
+  expect(done.status).toBe(200);
+  expect(done.json).toEqual({ ok: true });
+  expect((await status()).setupDone).toBe(true);
+  expect((await request(app, "/admin/api/setup/done", { method: "POST" }, LOCAL)).status).toBe(200);
+  expect((await status()).setupDone).toBe(true);
+
+  const put = await request(app, "/admin/api/config", json("PUT", { setupDone: false, libraries: [] }), LOCAL);
+  expect(put.status).toBe(200);
+  expect(deps.config().libraries).toEqual([]);
+  expect((await status()).setupDone).toBe(true);
+  expect((await request(app, "/admin/api/config", undefined, LOCAL)).json.setupDone).toBe(true);
+
+  expect((await request(app, "/admin/api/pairing/reset", { method: "POST" }, LOCAL)).status).toBe(200);
+  expect((await status()).setupDone).toBe(true);
 });
