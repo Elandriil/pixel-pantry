@@ -171,3 +171,26 @@ test("cleanPath trims a pasted path and drops one pair of quotes around it", () 
   expect(L.cleanPath('"unbalanced')).toBe('"unbalanced');
   expect(L.cleanPath("")).toBe("");
 });
+
+test("setupSummary says in one line what a finished setup step did", () => {
+  const two = healthy({
+    libraries: [
+      { id: "lib-1", path: "D:\\TV", category: "tv", found: true },
+      { id: "lib-2", path: "D:\\Movies", category: "movies", found: true },
+    ],
+    counts: { tv: 42, anime: 1, movies: 1 },
+  });
+  expect(L.setupSummary("folders", two)).toBe("2 folders. Found 42 TV shows, 1 anime and 1 movie.");
+  expect(L.setupSummary("folders", healthy({ counts: { tv: 1, anime: 0, movies: 128 } }))).toBe(
+    "1 folder. Found 1 TV show, 0 anime and 128 movies.",
+  );
+  // while the folders are still being read the counts would be wrong, so they are not shown
+  const busy = { state: "scanning", phase: "walking", filesSeen: 3, filesProcessed: 0, finishedAt: null };
+  expect(L.setupSummary("folders", healthy({ scan: busy, counts: { tv: 0, anime: 0, movies: 0 } }))).toBe(
+    "1 folder. Looking through it now…",
+  );
+  expect(L.setupSummary("folders", { ...two, scan: busy })).toBe("2 folders. Looking through them now…");
+  expect(L.setupSummary("posters", two)).toBe("Connected to TMDB");
+  expect(L.setupSummary("tv", two)).toBe("A TV is connected");
+  expect(L.setupSummary("subtitles", two)).toBe("Subtitle search is on");
+});

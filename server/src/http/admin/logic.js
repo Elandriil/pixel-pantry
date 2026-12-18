@@ -50,6 +50,19 @@ const PantryLogic = (() => {
     return "subtitles";
   }
 
+  /** One line under a finished setup step: what it did. */
+  function setupSummary(name, status) {
+    if (name === "posters") return "Connected to TMDB";
+    if (name === "tv") return "A TV is connected";
+    if (name === "subtitles") return "Subtitle search is on";
+    const n = status.libraries.length;
+    const folders = n + (n === 1 ? " folder. " : " folders. ");
+    if (scanning(status)) return folders + "Looking through " + (n === 1 ? "it" : "them") + " now…";
+    const c = status.counts;
+    const some = (count, one, many) => count + " " + (count === 1 ? one : many);
+    return folders + "Found " + some(c.tv, "TV show", "TV shows") + ", " + c.anime + " anime and " + some(c.movies, "movie", "movies") + ".";
+  }
+
   /** Where a visit without a view in the address lands. */
   function landingView(status) {
     return status.setupDone ? "home" : "setup";
@@ -156,6 +169,7 @@ const PantryLogic = (() => {
     statusLine,
     setupSteps,
     openStep,
+    setupSummary,
     landingView,
     problems,
     posterUrl,

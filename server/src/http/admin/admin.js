@@ -1004,8 +1004,11 @@ function tmdbKeyForm(onSaved = () => {}) {
   ]);
 }
 
-/** The OpenSubtitles account. Only what was changed is sent, so the stored key and password stay as they are. */
-function subtitlesForm(onSaved = () => {}) {
+/**
+ * The OpenSubtitles account. Only what was changed is sent, so the stored key and password stay as they are.
+ * `extra`: more buttons to stand beside "Save".
+ */
+function subtitlesForm(onSaved = () => {}, extra = []) {
   const key = secretField("os-key", "OpenSubtitles key");
   const username = el("input", { class: "input", id: "os-username", type: "text", attrs: { autocomplete: "off", spellcheck: "false" } });
   const password = secretField("os-password", "Password", { hidden: true });
@@ -1042,7 +1045,7 @@ function subtitlesForm(onSaved = () => {}) {
     key.row,
     el("div", { class: "field" }, [el("label", { attrs: { for: "os-username" }, text: "Username" }), username]),
     password.row,
-    el("div", { class: "actions" }, [save]),
+    el("div", { class: "actions" }, [save, ...extra]),
     note,
   ]);
 }
@@ -1277,6 +1280,159 @@ defineView("review", {
       }),
     );
     refreshUnmatched();
+  },
+});
+
+// ---------- Setup ----------
+
+const SETUP_STEPS = [
+  { name: "folders", title: "Choose your folders" },
+  { name: "posters", title: "Turn on posters and descriptions" },
+  { name: "tv", title: "Connect your TV" },
+  { name: "subtitles", title: "Subtitle search (optional)" },
+];
+
+/** Setup is over, for good: the server records it, and the page goes Home. */
+async function finishSetup() {
+  try {
+    await api("setup/done", { method: "POST" });
+  } catch (err) {
+    return void toastError("Couldn't finish setup.", err);
+  }
+  await refreshStatus();
+  go("home");
+}
+
+defineView("setup", {
+  render(container) {
+    // a step the owner opened with "Edit"; null: the first unfinished one. Lasts until the view is left.
+    let choice = null;
+    let shown = null;
+    const open = (name) => {
+      choice = name;
+      update();
+    };
+    const backToNext = () => open(null);
+    const firstThree = () => {
+      const steps = L.setupSteps(state.status);
+      return steps.folders && steps.posters && steps.tv;
+    };
+
+    const progressText = el("p", { class: "lead" });
+    const fill = el("i");
+    const bar = el(
+      "div",
+      { class: "meter setup-meter", attrs: { role: "progressbar", "aria-label": "Setup progress", "aria-valuemin": 0, "aria-valuemax": 4 } },
+      [fill],
+    );
+
+    const pin = pinBlock(state.status.pairingPin);
+    const address = el("p", { class: "muted small" });
+    const how = (title, text) => el("li", {}, [el("b", { text: title }), el("span", { text })]);
+    const skip = button("Skip for now", finishSetup, "secondary");
+
+    const bodies = {
+      folders: [
+        el("p", {
+          class: "muted",
+          text: "Show Pixel Pantry where your shows and movies are. It only reads these folders: nothing in them is moved or changed.",
+        }),
+        folderEditor(),
+      ],
+      posters: [
+        el("p", {
+          class: "muted",
+          text: "TMDB is a free online catalogue of shows and movies. With a key from it, Pixel Pantry shows posters, descriptions and episode names on the TV.",
+        }),
+        tmdbKeyForm(backToNext),
+      ],
+      tv: [
+        el("ol", { class: "how" }, [
+          how("Open the app", "Start Pixel Pantry on your TV."),
+          how("It finds this computer", "The TV and this computer need to be on the same home network."),
+          how("Type the code", "Use the TV remote. You only do it once."),
+        ]),
+        pin,
+        address,
+      ],
+      subtitles: [
+        el("p", {
+          class: "muted",
+          text: "With a free OpenSubtitles account, the TV app can look for subtitles and download them with one button. You can also turn this on later.",
+        }),
+        subtitlesForm(() => (firstThree() ? finishSetup() : backToNext()), [skip]),
+      ],
+    };
+
+    const steps = SETUP_STEPS.map((step, i) => {
+      const mark = el("span", { class: "step-mark", attrs: { "aria-hidden": "true" } });
+      const title = el("h2", { text: step.title, tabIndex: -1 });
+      const summary = el("p", { class: "muted small" });
+      const edit = button("Edit", () => open(step.name), "quiet");
+      const close = button("Close", backToNext, "quiet");
+      const body = el("div", { class: "step-body stack" }, bodies[step.name]);
+      const li = el("li", { class: "step" }, [
+        el("div", { class: "step-head" }, [mark, el("div", { class: "step-title" }, [title, summary]), edit, close]),
+        body,
+      ]);
+      return { ...step, number: i + 1, li, mark, title, summary, edit, close, body };
+    });
+
+    container.append(
+      el("header", { class: "head" }, [el("h1", { text: "Let's stock your pantry" }), progressText, bar]),
+      el("ol", { class: "setup-steps" }, steps.map((s) => s.li)),
+      el("p", { class: "small setup-skip" }, [
+        button("Skip setup", finishSetup, "quiet"),
+        el("span", { class: "muted", text: " Everything here is also in the menu, for later." }),
+      ]),
+    );
+
+    function update() {
+      const s = state.status;
+      const done = L.setupSteps(s);
+      const next = L.openStep(done);
+      if (choice === next) choice = null;
+      const current = choice || next;
+      const count = Object.values(done).filter(Boolean).length;
+      progressText.textContent = count + " of 4 steps done";
+      fill.style.width = count * 25 + "%";
+      bar.setAttribute("aria-valuenow", count);
+
+      for (const step of steps) {
+        const isOpen = step.name === current;
+        const isDone = done[step.name];
+        step.li.dataset.state = isOpen ? "open" : isDone ? "done" : "todo";
+        step.mark.textContent = isDone ? "✓" : String(step.number);
+        step.summary.textContent = isDone ? L.setupSummary(step.name, s) : "";
+        step.summary.hidden = !isDone || isOpen;
+        step.body.hidden = !isOpen;
+        step.edit.hidden = !isDone || isOpen;
+        step.close.hidden = !(isOpen && choice !== null);
+      }
+
+      pin.update(s.pairingPin);
+      address.textContent = s.lanAddresses.length
+        ? "If the TV doesn't find this computer by itself, type this address on the TV: " + s.lanAddresses[0] + ":" + s.port
+        : "This computer has no network address right now, so a TV can't reach it.";
+      skip.hidden = !(done.folders && done.posters && done.tv);
+      skip.textContent = done.subtitles ? "Finish setup" : "Skip for now";
+
+      // while the TV step is open the page asks often, so the step ticks by itself soon after the TV pairs
+      const waiting = current === "tv" && !done.tv;
+      if (waiting && !fastPoll) setTimeout(refreshStatus, 0);
+      fastPoll = waiting;
+
+      // another step opened: put the keyboard and a screen reader at its start, unless a dialog has them
+      if (shown !== null && shown !== current && !document.querySelector("dialog[open]")) {
+        steps.find((step) => step.name === current).title.focus({ preventScroll: true });
+      }
+      shown = current;
+    }
+    update();
+    whileOpen(onStatus(update));
+  },
+  leave() {
+    fastPoll = false;
   },
 });
 

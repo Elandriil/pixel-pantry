@@ -188,6 +188,30 @@ button, input, select { font: inherit; color: inherit; }
 .guess > .poster { width: 96px; flex: none; }
 @media (max-width: 520px) { .guess { flex-direction: column; } }
 
+/* ---------- Setup ---------- */
+.setup-meter { max-width: 420px; margin-top: 12px; }
+.setup-steps { display: grid; gap: 8px; }
+.step { padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.step[data-state="open"] { border-color: var(--line-strong); }
+.step[data-state="todo"] { background: none; }
+.step[data-state="todo"] h2 { color: var(--muted); }
+.step-head { display: flex; align-items: center; gap: 14px; }
+.step-title { flex: 1; min-width: 0; }
+.step-title > h2:focus { outline: none; }
+.step-mark { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 3px; background: var(--raised); color: var(--muted); font: 700 14px/1 var(--mono); }
+.step[data-state="done"] .step-mark { background: rgba(76, 195, 138, 0.14); color: var(--ok); }
+.step[data-state="open"] .step-mark { background: var(--accent); color: var(--on-accent); }
+.step-body { margin-top: 14px; padding-left: 42px; }
+.setup-skip { margin-top: 18px; }
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; counter-reset: how; }
+.how > li { counter-increment: how; display: grid; align-content: start; gap: 2px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.how > li::before { content: counter(how); margin-bottom: 6px; color: var(--accent); font: 700 13px/1 var(--mono); }
+.how span { color: var(--muted); font-size: 13px; }
+@media (max-width: 620px) {
+  .how { grid-template-columns: 1fr; }
+  .step-body { padding-left: 0; }
+}
+
 /* ---------- dialogs and toasts ---------- */
 dialog.dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6); }
 dialog.dialog::backdrop { background: rgba(5, 6, 8, 0.7); }
