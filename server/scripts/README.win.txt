@@ -36,6 +36,11 @@ Files
 - Data (database, images, settings) lives in the "data" folder next to the exe.
 - Log file: data\logs\server.log (tray menu: "Open log folder").
 - To update, replace PixelPantry.exe only. Keep the "data" folder.
+- The TV app updates itself after that: the exe carries the current TV app,
+  and the TV offers "Update available" the next time it connects.
+- "Keep this computer awake while the TV is in use" (admin page settings, on
+  by default): the PC does not go to sleep while the TV app is in use, and
+  sleeps normally again about 15 minutes after the TV stops.
 
 Deleting from the TV app
 ------------------------

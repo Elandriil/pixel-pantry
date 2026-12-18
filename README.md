@@ -10,20 +10,22 @@ A personal, LAN-only media server and Android TV app: a small replacement for Pl
 - **Audio.** Pick an audio track once and the rest of the show follows: the language is remembered per show, so a series with English and Japanese audio keeps playing in the one you chose.
 - **Housekeeping.** Continue watching, history and stats, delete to the Recycle Bin from the TV, an admin page on the PC for settings, status and logs.
 - **Pairing.** The TV finds the server on the network by itself (mDNS) and is paired once with a 6-digit PIN from the admin page.
+- **Self-update.** The server carries the current TV app inside its exe. When the server is newer than the app, the TV offers "Update available" (and a "Update to <version>" row in Settings), downloads the app from the server and installs it after one confirmation; no ADB, no USB stick.
+- **Keep awake.** With "Keep this computer awake while the TV is in use" (on by default) the PC does not go to sleep while the TV app is in use, and sleeps normally again about 15 minutes after the TV stops.
 
 ## Download the server (Windows)
 
-**[PixelPantry-win.zip](https://github.com/Elandriil/pixel-pantry/raw/dist/PixelPantry-win.zip)** is the current build, kept on the [`dist` branch](https://github.com/Elandriil/pixel-pantry/tree/dist).
+**[PixelPantry-win.zip](https://github.com/Elandriil/pixel-pantry/releases/latest/download/PixelPantry-win.zip)** (about 110 MB) is the current build, kept on the [latest release](https://github.com/Elandriil/pixel-pantry/releases/latest).
 
 1. Extract the whole zip and copy the `win` folder anywhere, for example `C:\PixelPantry`.
 2. Double-click `Start Pixel Pantry.vbs`. If SmartScreen warns, choose "More info", then "Run anyway". Allow it through Windows Firewall on **private** networks.
 3. Open `http://localhost:8765/admin`, add your library folders and a free [TMDB](https://www.themoviedb.org) API key, then click "Rescan now".
 
-To update, replace `PixelPantry.exe` with the one from a newer zip; the `data` folder next to it (database, settings, artwork) stays. The full guide is `README.txt` inside the zip and [server/README.md](server/README.md).
+To update, replace `PixelPantry.exe` with the one from a newer zip; the `data` folder next to it (database, settings, artwork) stays. The TV then offers its own update the next time it connects, so the app needs no sideloading after the first install. The full guide is `README.txt` inside the zip and [server/README.md](server/README.md).
 
 ## The TV app
 
-The app is built from source and sideloaded over ADB; there is no store build. [tv/README.md](tv/README.md) has the build commands and the steps for a Sony Bravia (they apply to any Android TV / Google TV device).
+The app is built from source and sideloaded over ADB the first time; there is no store build. After that it updates itself from the server. [tv/README.md](tv/README.md) has the build commands and the steps for a Sony Bravia (they apply to any Android TV / Google TV device).
 
 ## Repository layout
 
@@ -48,7 +50,7 @@ cd tv
 ./gradlew :app:assembleDebug
 ```
 
-`bun run publish:dist` in `server/` builds the Windows exe and publishes the zip to the `dist` branch.
+`bun run publish:dist` in `server/` builds the Windows exe and publishes the zip as the `win-latest` GitHub Release (needs the GitHub CLI, `gh`).
 
 ## Security
 

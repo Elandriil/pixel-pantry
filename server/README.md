@@ -40,13 +40,13 @@ Note: `--windows-hide-console` is only available when building on Windows, so th
 
 ## Getting the build onto the Windows PC
 
-`dist/` is git-ignored (the exe alone is 116 MB, over GitHub's 100 MB file limit). `bun run publish:dist` builds, zips `dist/win` (about 60 MB) and force-pushes it as the only commit of the `dist` branch, so rebuilds never grow the repo. On the Windows PC:
+`dist/` is git-ignored. The zip carries the exe with the TV app inside (the exe is about 143 MB, `ffprobe.exe` about 138 MB, the zip about 110 MB), which is over GitHub's 100 MB limit for a file in a branch, so it is published as a GitHub Release instead. `bun run publish:dist` builds, zips `dist/win` and uploads `dist/PixelPantry-win.zip` to the release tagged `win-latest` (title "Pixel Pantry for Windows", created on first use), replacing the asset, setting the notes to the build date, zip size and source commit, and marking it latest, so rebuilds never pile up. It needs the GitHub CLI and checks for it before building: `brew install gh`, then `gh auth login`. Without `--build` (`bash scripts/publish-dist.sh`) it zips the existing `dist/win`. The download link is stable:
 
 ```
-git clone --branch dist --depth 1 https://github.com/Elandriil/pixel-pantry.git pixel-pantry-dist
+https://github.com/Elandriil/pixel-pantry/releases/latest/download/PixelPantry-win.zip
 ```
 
-then unzip `PixelPantry-win.zip`. To update later: `git pull` in that folder (the branch is rewritten, so use `git fetch origin dist && git reset --hard origin/dist` if pull complains), unzip again and replace `PixelPantry.exe` only.
+On the Windows PC: download the zip, extract it, and copy the `win` folder anywhere. To update later, download the new zip and replace `PixelPantry.exe` only (keep `data`); the TV then offers its own update from the new exe. The old `dist` branch is no longer used.
 
 ## First run on Windows
 
