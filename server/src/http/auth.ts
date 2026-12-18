@@ -40,12 +40,17 @@ export class TvPresence {
 const isPublic = (method: string, path: string): boolean =>
   (method === "GET" && path === "/api/info") || (method === "POST" && path === "/api/pair");
 
+/** How long to wait before trying again to record a pairing the config could not take. */
+const RECORD_RETRY_MS = 60_000;
+
 /**
  * Every `/api` request must name this server in its Host header and, except for the public routes, carry the
  * paired TV's token as `Authorization: Bearer <token>`. The header also keeps browsers out: a cross-site page
  * cannot add it without a CORS preflight, which this server never grants.
  */
 export function apiGuard(deps: Deps): MiddlewareHandler {
+  // after a config that could not be written: when recording the pairing is next worth a try
+  let retryRecordingAt = 0;
   return async (c, next) => {
     const host = c.req.header("Host") ?? new URL(c.req.url).host;
     if (!isAllowedHost(host)) return c.json({ error: "Unknown host" }, 403);
@@ -60,10 +65,12 @@ export function apiGuard(deps: Deps): MiddlewareHandler {
     deps.presence.seen(now);
     // A TV that paired before `pairedAt` existed holds the token already: its first request records it.
     const cfg = deps.config();
-    if (cfg.auth.pairedAt === null) {
+    if (cfg.auth.pairedAt === null && now >= retryRecordingAt) {
       try {
         deps.saveConfig({ ...cfg, auth: { ...cfg.auth, pairedAt: now } });
       } catch (err) {
+        // every request of the TV comes through here (each stream range too): one try and one line a minute is enough
+        retryRecordingAt = now + RECORD_RETRY_MS;
         deps.log.warn("could not record the TV pairing", { error: err instanceof Error ? err.message : String(err) });
       }
     }

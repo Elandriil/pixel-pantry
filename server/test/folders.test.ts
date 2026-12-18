@@ -16,55 +16,55 @@ function tree(): string {
   return root;
 }
 
-const failure = (fn: () => unknown): unknown => {
+const failure = async (fn: () => Promise<unknown>): Promise<unknown> => {
   try {
-    fn();
+    await fn();
   } catch (err) {
     return err;
   }
   return null;
 };
 
-test("lists sub-folders by name, without files, hidden folders and broken links", () => {
+test("lists sub-folders by name, without files, hidden folders and broken links", async () => {
   const root = tree();
-  const l = listFolders(root);
+  const l = await listFolders(root);
   expect(l.path).toBe(root);
   expect(l.parent).toBe(dirname(root));
   expect(l.folders.map((f) => f.name)).toEqual(["A", "a2", "a10", "b", "link"]);
   expect(l.folders.map((f) => f.path)).toEqual(["A", "a2", "a10", "b", "link"].map((n) => join(root, n)));
-  expect(listFolders(join(root, "b")).folders).toEqual([]);
+  expect((await listFolders(join(root, "b"))).folders).toEqual([]);
 });
 
-test("normalises the path it was given", () => {
+test("normalises the path it was given", async () => {
   const root = tree();
-  expect(listFolders(join(root, "b") + "/../").path).toBe(root);
-  expect(listFolders(root + "/").path).toBe(root);
+  expect((await listFolders(join(root, "b") + "/../")).path).toBe(root);
+  expect((await listFolders(root + "/")).path).toBe(root);
 });
 
-test.skipIf(WIN)("the root has no parent", () => {
-  const l = listFolders("/");
+test.skipIf(WIN)("the root has no parent", async () => {
+  const l = await listFolders("/");
   expect(l.path).toBe("/");
   expect(l.parent).toBeNull();
 });
 
-test("says why a folder cannot be opened", () => {
+test("says why a folder cannot be opened", async () => {
   const root = tree();
-  const relative = failure(() => listFolders("relative/dir"));
+  const relative = await failure(() => listFolders("relative/dir"));
   expect(relative).toBeInstanceOf(FolderError);
   expect((relative as Error).message).toBe("relative/dir is not a full path");
   const missing = join(root, "nope");
-  expect((failure(() => listFolders(missing)) as Error).message).toBe(`${missing} can't be found`);
-  expect(failure(() => listFolders(missing))).toBeInstanceOf(FolderError);
+  expect(((await failure(() => listFolders(missing))) as Error).message).toBe(`${missing} can't be found`);
+  expect(await failure(() => listFolders(missing))).toBeInstanceOf(FolderError);
   const file = join(root, "file.txt");
-  expect((failure(() => listFolders(file)) as Error).message).toBe(`${file} is not a folder`);
-  expect((failure(() => listFolders("")) as Error).message).toBe(" is not a full path");
+  expect(((await failure(() => listFolders(file))) as Error).message).toBe(`${file} is not a folder`);
+  expect(((await failure(() => listFolders(""))) as Error).message).toBe(" is not a full path");
 });
 
-test.skipIf(WIN || process.getuid?.() === 0)("a folder without read permission is reported as such", () => {
+test.skipIf(WIN || process.getuid?.() === 0)("a folder without read permission is reported as such", async () => {
   const locked = join(tree(), "b");
   chmodSync(locked, 0o000);
   try {
-    const err = failure(() => listFolders(locked));
+    const err = await failure(() => listFolders(locked));
     expect(err).toBeInstanceOf(FolderError);
     expect((err as Error).message).toBe(`${locked} can't be opened: no permission`);
   } finally {
@@ -72,13 +72,13 @@ test.skipIf(WIN || process.getuid?.() === 0)("a folder without read permission i
   }
 });
 
-test("starting places off Windows are the home folder and the mounted volumes", () => {
+test("starting places off Windows are the home folder and the mounted volumes", async () => {
   const home = tmpDir();
   const volumes = tmpDir();
   mkdirSync(join(volumes, "USB"));
   mkdirSync(join(volumes, "Media"));
   writeFileSync(join(volumes, "note.txt"), "x");
-  expect(listFolders(null, { platform: "darwin", home, volumes })).toEqual({
+  expect(await listFolders(null, { platform: "darwin", home, volumes })).toEqual({
     path: null,
     parent: null,
     folders: [
@@ -87,14 +87,14 @@ test("starting places off Windows are the home folder and the mounted volumes", 
       { name: "USB", path: join(volumes, "USB") },
     ],
   });
-  expect(listFolders(null, { platform: "linux", home, volumes: join(volumes, "absent") }).folders).toEqual([
+  expect((await listFolders(null, { platform: "linux", home, volumes: join(volumes, "absent") })).folders).toEqual([
     { name: "Home", path: home },
     { name: "/", path: "/" },
   ]);
 });
 
-test("starting places on Windows are the drives that exist", () => {
-  const l = listFolders(null, { platform: "win32", exists: (p) => p === "C:\\" || p === "E:\\" });
+test("starting places on Windows are the drives that exist", async () => {
+  const l = await listFolders(null, { platform: "win32", exists: (p) => p === "C:\\" || p === "E:\\" });
   expect(l).toEqual({
     path: null,
     parent: null,
@@ -103,4 +103,10 @@ test("starting places on Windows are the drives that exist", () => {
       { name: "E:", path: "E:\\" },
     ],
   });
+});
+
+test("listing a folder does not hold up the server while a disk answers", () => {
+  // a promise: the disk is asked off the thread that serves the TV
+  expect(listFolders(tree())).toBeInstanceOf(Promise);
+  expect(listFolders(null, { platform: "win32", exists: async () => false })).toBeInstanceOf(Promise);
 });

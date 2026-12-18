@@ -190,8 +190,10 @@ export function adminRoutes(deps: Deps): Hono<Env> {
   r.get("/admin/api/config", (c) => c.json(maskedConfig(deps.config())));
 
   r.put("/admin/api/config", async (c) => {
+    const body = await jsonBody(c);
+    // read only now: what changed while the body was arriving (a TV pairing) must not be written back as it was
     const old = deps.config();
-    const next = mergeConfig(old, await jsonBody(c));
+    const next = mergeConfig(old, body);
     deps.saveConfig(next);
     const keyChanged = next.tmdbApiKey !== old.tmdbApiKey;
     // a new key may match what the old (or missing) one could not
@@ -296,9 +298,9 @@ export function adminRoutes(deps: Deps): Hono<Env> {
   });
 
   /** The folder browser: the sub-folders of `path`, or the starting places (drives, home) without one. Names only. */
-  r.get("/admin/api/folders", (c) => {
+  r.get("/admin/api/folders", async (c) => {
     try {
-      return c.json(listFolders(c.req.query("path") || null));
+      return c.json(await listFolders(c.req.query("path") || null));
     } catch (err) {
       if (err instanceof FolderError) throw new HttpError(400, err.message);
       throw err;

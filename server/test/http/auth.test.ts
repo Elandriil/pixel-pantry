@@ -178,3 +178,21 @@ test("a config that cannot be saved does not fail pairing", async () => {
   expect(res.status).toBe(200);
   expect((await res.json()).token).toBe(deps.config().auth.clientToken);
 });
+
+test("a config that cannot be saved is tried again at most once a minute, not on every request", async () => {
+  let saves = 0;
+  let clock = NOW;
+  const deps = makeDeps({
+    now: () => clock,
+    saveConfig: () => {
+      saves++;
+      throw new Error("disk full");
+    },
+  });
+  const app = buildApp(deps);
+  for (let i = 0; i < 3; i++) expect((await request(app, "/api/home")).status).toBe(200);
+  expect(saves).toBe(1);
+  clock += 61_000;
+  expect((await request(app, "/api/home")).status).toBe(200);
+  expect(saves).toBe(2);
+});

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { access, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -19,7 +19,7 @@ export interface FolderEnv {
   home: string;
   /** Where removable and network volumes are mounted (macOS). */
   volumes: string;
-  exists: (p: string) => boolean;
+  exists: (p: string) => boolean | Promise<boolean>;
 }
 
 /** A folder that cannot be listed; the message is written for the owner. */
@@ -32,37 +32,41 @@ function hidden(name: string, platform: NodeJS.Platform): boolean {
   return platform === "win32" && (name.startsWith("$") || name === "System Volume Information");
 }
 
+// The disk is always asked through the promise API: a drive that is asleep or a network share that is gone can
+// take seconds to answer, and the same thread streams video to the TV.
+const exists = (p: string): Promise<boolean> =>
+  access(p).then(
+    () => true,
+    () => false,
+  );
+
 /** Sub-folders of `dir`: directories and links to directories. Entries that cannot be examined are left out. */
-function subFolders(dir: string, platform: NodeJS.Platform): FolderEntry[] {
-  const out: FolderEntry[] = [];
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (hidden(e.name, platform)) continue;
-    const path = join(dir, e.name);
-    let isDir = e.isDirectory();
-    if (!isDir && e.isSymbolicLink()) {
-      try {
-        isDir = statSync(path).isDirectory();
-      } catch {}
-    }
-    if (isDir) out.push({ name: e.name, path });
-  }
-  return out.sort(byName);
+async function subFolders(dir: string, platform: NodeJS.Platform): Promise<FolderEntry[]> {
+  const entries = (await readdir(dir, { withFileTypes: true })).filter((e) => !hidden(e.name, platform));
+  const found = await Promise.all(
+    entries.map(async (e): Promise<FolderEntry | null> => {
+      const path = join(dir, e.name);
+      let isDir = e.isDirectory();
+      if (!isDir && e.isSymbolicLink()) {
+        isDir = await stat(path).then(
+          (s) => s.isDirectory(),
+          () => false,
+        );
+      }
+      return isDir ? { name: e.name, path } : null;
+    }),
+  );
+  return found.filter((f): f is FolderEntry => f !== null).sort(byName);
 }
 
-function startingPlaces(env: FolderEnv): FolderEntry[] {
+async function startingPlaces(env: FolderEnv): Promise<FolderEntry[]> {
   if (env.platform === "win32") {
-    const drives: FolderEntry[] = [];
-    for (let c = 65; c <= 90; c++) {
-      const letter = String.fromCharCode(c);
-      if (env.exists(`${letter}:\\`)) drives.push({ name: `${letter}:`, path: `${letter}:\\` });
-    }
-    return drives;
+    const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
+    const there = await Promise.all(letters.map((letter) => env.exists(`${letter}:\\`)));
+    return letters.filter((_, i) => there[i]).map((letter) => ({ name: `${letter}:`, path: `${letter}:\\` }));
   }
   const home: FolderEntry = { name: "Home", path: env.home };
-  let volumes: FolderEntry[] | null = null;
-  try {
-    volumes = subFolders(env.volumes, env.platform);
-  } catch {}
+  const volumes = await subFolders(env.volumes, env.platform).catch(() => null);
   return volumes ? [home, ...volumes] : [home, { name: "/", path: "/" }];
 }
 
@@ -70,15 +74,15 @@ function startingPlaces(env: FolderEnv): FolderEntry[] {
  * What the admin page's folder browser shows: folder names only, never files or their contents.
  * Throws `FolderError` when `path` cannot be listed.
  */
-export function listFolders(path: string | null, env: Partial<FolderEnv> = {}): FolderListing {
-  const e: FolderEnv = { platform: process.platform, home: homedir(), volumes: "/Volumes", exists: existsSync, ...env };
-  if (path === null) return { path: null, parent: null, folders: startingPlaces(e) };
+export async function listFolders(path: string | null, env: Partial<FolderEnv> = {}): Promise<FolderListing> {
+  const e: FolderEnv = { platform: process.platform, home: homedir(), volumes: "/Volumes", exists, ...env };
+  if (path === null) return { path: null, parent: null, folders: await startingPlaces(e) };
   if (!isAbsolute(path)) throw new FolderError(`${path} is not a full path`);
   const dir = resolve(path);
   let folders: FolderEntry[];
   try {
-    if (!statSync(dir).isDirectory()) throw new FolderError(`${path} is not a folder`);
-    folders = subFolders(dir, e.platform);
+    if (!(await stat(dir)).isDirectory()) throw new FolderError(`${path} is not a folder`);
+    folders = await subFolders(dir, e.platform);
   } catch (err) {
     if (err instanceof FolderError) throw err;
     const code = (err as NodeJS.ErrnoException).code;

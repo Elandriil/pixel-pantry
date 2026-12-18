@@ -520,3 +520,22 @@ test("status names the TV app this build carries", async () => {
   expect((await status(makeDeps({ tvApp }))).tvAppVersion).toBe("0.1.47");
   expect((await status()).tvAppVersion).toBeNull();
 });
+
+test("saving the config does not undo a pairing that lands while the body is still arriving", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      // the TV pairs while the browser is still sending
+      const cfg = deps.config();
+      deps.saveConfig({ ...cfg, auth: { ...cfg.auth, pairedAt: 5 } });
+      controller.enqueue(new TextEncoder().encode(JSON.stringify({ port: 9000 })));
+      controller.close();
+    },
+  });
+  const init = { method: "PUT", headers: { "Content-Type": "application/json" }, body, duplex: "half" };
+  const res = await app.request("/admin/api/config", init as RequestInit, LOCAL);
+  expect(res.status).toBe(200);
+  expect(deps.config().port).toBe(9000);
+  expect(deps.config().auth.pairedAt).toBe(5);
+});
