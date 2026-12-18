@@ -194,3 +194,49 @@ test("setupSummary says in one line what a finished setup step did", () => {
   expect(L.setupSummary("tv", two)).toBe("A TV is connected");
   expect(L.setupSummary("subtitles", two)).toBe("Subtitle search is on");
 });
+
+test("secretUpdate says what a secret field sends: nothing, a new value, or empty to remove a stored one", () => {
+  expect(L.secretUpdate(L.MASK, true)).toBeUndefined();
+  expect(L.secretUpdate("new-key", true)).toBe("new-key");
+  expect(L.secretUpdate("new-key", false)).toBe("new-key");
+  // "Change" was pressed on a stored secret and the field left empty: the owner wants it gone
+  expect(L.secretUpdate("", true)).toBe("");
+  expect(L.secretUpdate("", false)).toBeUndefined();
+});
+
+test("homeHeadline never says all is well while the server cannot be reached", () => {
+  expect(L.homeHeadline(healthy(), true)).toBe("Everything's running");
+  expect(L.homeHeadline(healthy(), false)).toBe("Can't reach the server");
+  const busy = { state: "scanning", phase: "walking", filesSeen: 3, filesProcessed: 0, finishedAt: null };
+  expect(L.homeHeadline(healthy({ scan: busy }), true)).toBe("Checking for new files…");
+  expect(L.homeHeadline(healthy({ scan: busy }), false)).toBe("Can't reach the server");
+  expect(L.homeHeadline(healthy({ tvPaired: false }), true)).toBe("Pixel Pantry needs a look");
+});
+
+test("reviewList holds only titles the scanner tried and could not place, or was unsure about", () => {
+  const entry = (id: number, error: string | null, lowConfidence = false) => ({ id, parsedTitle: "T" + id, error, lowConfidence });
+  const unmatched = {
+    shows: [entry(1, "No TMDB match"), entry(2, null), entry(3, "Low-confidence match: T3", true)],
+    movies: [entry(5, "No TMDB match"), entry(6, null)],
+  };
+  expect(L.reviewList(unmatched, healthy()).map((e: { type: string; id: number }) => e.type + e.id)).toEqual([
+    "show1",
+    "show3",
+    "movie5",
+  ]);
+  // without a key nothing can be recognised: that is one thing to fix (a Home card), not a list of every title
+  expect(L.reviewList(unmatched, healthy({ tmdbConfigured: false }))).toEqual([]);
+  expect(L.reviewList(null, healthy())).toEqual([]);
+});
+
+test("scanEnded sees a check for new files that ended between two looks", () => {
+  const idle = (finishedAt: number | null) => healthy({ scan: { state: "idle", phase: "done", filesSeen: 0, filesProcessed: 0, finishedAt } });
+  const busy = healthy({ scan: { state: "scanning", phase: "walking", filesSeen: 3, filesProcessed: 0, finishedAt: NOW } });
+  expect(L.scanEnded(busy, idle(NOW + S))).toBe(true);
+  // a short one, started and finished while nobody looked
+  expect(L.scanEnded(idle(NOW), idle(NOW + MIN))).toBe(true);
+  expect(L.scanEnded(idle(NOW), idle(NOW))).toBe(false);
+  expect(L.scanEnded(idle(NOW), busy)).toBe(false);
+  expect(L.scanEnded(null, idle(NOW))).toBe(false);
+  expect(L.scanEnded(idle(NOW), null)).toBe(false);
+});

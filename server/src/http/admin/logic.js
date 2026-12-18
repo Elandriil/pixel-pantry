@@ -117,6 +117,44 @@ const PantryLogic = (() => {
   }
 
   /**
+   * What a secret field sends when its form is saved: `undefined` (leave what is stored alone), the new value,
+   * or `""` to remove a stored one. A stored secret shows as the mask and can only become empty after the owner
+   * chose "Change", so an empty field over a stored secret is a wish to remove it.
+   */
+  function secretUpdate(value, stored) {
+    if (value === MASK) return undefined;
+    if (value !== "") return value;
+    return stored ? "" : undefined;
+  }
+
+  /** Home's headline. A status kept from before the server went quiet must not read as "all is well". */
+  function homeHeadline(status, reachable) {
+    if (!reachable) return "Can't reach the server";
+    if (scanning(status)) return "Checking for new files…";
+    return problems(status).length ? "Pixel Pantry needs a look" : "Everything's running";
+  }
+
+  /**
+   * The titles that need the owner: those the scanner tried and could not place, and its unsure matches, shows
+   * first. The server's list also holds titles nobody has looked up yet (a first scan under way, or no TMDB
+   * key); those are not the owner's to sort out.
+   */
+  function reviewList(unmatched, status) {
+    if (!unmatched || !status || !status.tmdbConfigured) return [];
+    const tried = (e) => e.lowConfidence || e.error !== null;
+    return [
+      ...unmatched.shows.filter(tried).map((e) => ({ ...e, type: "show" })),
+      ...unmatched.movies.filter(tried).map((e) => ({ ...e, type: "movie" })),
+    ];
+  }
+
+  /** Whether a check for new files ended between two statuses, also one too short to have been seen running. */
+  function scanEnded(before, after) {
+    if (!before || !after || scanning(after)) return false;
+    return scanning(before) || before.scan.finishedAt !== after.scan.finishedAt;
+  }
+
+  /**
    * The steps that lead to a folder, each with its own full path, for the folder browser's breadcrumb. Knows
    * Windows drives (`C:\\Media`), network shares (`\\\\nas\\media`, one step: the share) and `/` paths.
    */
@@ -177,6 +215,10 @@ const PantryLogic = (() => {
     pathExample,
     logLevel,
     secretChanged,
+    secretUpdate,
+    homeHeadline,
+    reviewList,
+    scanEnded,
     pathCrumbs,
     folderName,
     cleanPath,

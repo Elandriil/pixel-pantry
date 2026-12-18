@@ -84,13 +84,13 @@ async function refreshStatus() {
   } catch {}
   // a newer call started while this one waited: it owns the result and the one timer
   if (run !== pollRun) return;
-  const wasScanning = L.scanning(state.status);
+  const before = state.status;
   state.reachable = next !== null;
   if (next) state.status = next;
   renderShell();
   if (next && !state.view) route();
   emit("status");
-  if (next && wasScanning && !L.scanning(next)) refreshUnmatched();
+  if (next && L.scanEnded(before, next)) refreshUnmatched();
   const fast = !next || L.scanning(next) || fastPoll;
   statusTimer = setTimeout(refreshStatus, fast ? POLL_FAST_MS : POLL_IDLE_MS);
 }
@@ -105,7 +105,7 @@ async function refreshUnmatched() {
   emit("unmatched");
 }
 
-const unmatchedCount = () => (state.unmatched ? state.unmatched.shows.length + state.unmatched.movies.length : 0);
+const unmatchedCount = () => L.reviewList(state.unmatched, state.status).length;
 
 // ---------- feedback ----------
 
@@ -367,9 +367,7 @@ const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 
 /** Every title waiting in Needs a look, shows and movies together, by name. */
 function reviewEntries() {
-  const u = state.unmatched;
-  if (!u) return [];
-  return [...u.shows.map((e) => ({ ...e, type: "show" })), ...u.movies.map((e) => ({ ...e, type: "movie" }))].sort((a, b) =>
+  return L.reviewList(state.unmatched, state.status).sort((a, b) =>
     a.parsedTitle.localeCompare(b.parsedTitle, undefined, { sensitivity: "base" }),
   );
 }
@@ -437,11 +435,14 @@ defineView("home", {
     const update = () => {
       const s = state.status;
       const found = L.problems(s);
-      const busy = L.scanning(s);
-      headline.textContent = busy ? "Checking for new files…" : found.length ? "Pixel Pantry needs a look" : "Everything's running";
-      address.textContent = s.lanAddresses.length
-        ? "Your TV reaches this computer at " + s.lanAddresses[0] + ":" + s.port + "."
-        : "This computer has no network address right now, so a TV can't reach it.";
+      // what is shown below is the last answer the server gave; while it is quiet, nothing here claims to be live
+      const busy = state.reachable && L.scanning(s);
+      headline.textContent = L.homeHeadline(s, state.reachable);
+      address.textContent = !state.reachable
+        ? "Pixel Pantry isn't answering. This page catches up by itself once it is running again."
+        : s.lanAddresses.length
+          ? "Your TV reaches this computer at " + s.lanAddresses[0] + ":" + s.port + "."
+          : "This computer has no network address right now, so a TV can't reach it.";
 
       problemList.hidden = found.length === 0;
       problemList.replaceChildren(
@@ -924,26 +925,37 @@ function secretField(id, label, { hidden = false } = {}) {
     type: hidden ? "password" : "text",
     attrs: { autocomplete: hidden ? "new-password" : "off", spellcheck: "false" },
   });
+  // whether the server holds a value for this field
+  let stored = false;
   const change = button(
     "Change",
     () => {
-      set("");
+      show("");
+      input.placeholder = "Leave empty to remove it";
       input.focus();
     },
     "quiet",
   );
-  function set(stored) {
-    const locked = stored === L.MASK;
-    input.value = stored;
+  function show(value) {
+    const locked = value === L.MASK;
+    input.value = value;
     input.readOnly = locked;
     change.hidden = !locked;
   }
+  /** Shows what the server has: the mask for a stored secret, nothing otherwise. */
+  function set(value) {
+    stored = value === L.MASK;
+    input.placeholder = "";
+    show(value);
+  }
+  /** What saving sends for this field (see PantryLogic.secretUpdate). A key is trimmed, a password is not. */
+  const update = () => L.secretUpdate(hidden ? input.value : input.value.trim(), stored);
   set("");
   const row = el("div", { class: "field" }, [
     el("label", { attrs: { for: id }, text: label }),
     el("div", { class: "with-action" }, [input, change]),
   ]);
-  return { row, input, set };
+  return { row, input, set, update };
 }
 
 /** A line under a form that says how the last save went. */
@@ -962,9 +974,24 @@ function tmdbKeyForm(onSaved = () => {}) {
   const key = secretField("tmdb-key", "Your TMDB key");
   const note = formNote();
   const save = button("Check and save", async () => {
-    const value = key.input.value.trim();
+    const value = key.update();
     key.input.removeAttribute("aria-invalid");
-    if (!L.secretChanged(value)) return void note.say(value ? "This key is already saved." : "Paste your key first.", value ? "muted" : "danger");
+    if (value === undefined) {
+      const same = key.input.value !== "";
+      return void note.say(same ? "This key is already saved." : "Paste your key first.", same ? "muted" : "danger");
+    }
+    if (value === "") {
+      try {
+        await api("config", { method: "PUT", body: { tmdbApiKey: "" } });
+      } catch (err) {
+        return void toastError("Couldn't remove the key.", err);
+      }
+      key.set("");
+      note.say("Key removed. Posters and descriptions are off until a new one is saved.");
+      await refreshStatus();
+      refreshUnmatched();
+      return;
+    }
     let result;
     try {
       result = (await api("tmdb/check", { method: "POST", body: { key: value } })).result;
@@ -1015,9 +1042,10 @@ function subtitlesForm(onSaved = () => {}, extra = []) {
   const note = formNote();
   const save = button("Save", async () => {
     const body = { username: username.value.trim() };
-    const newKey = key.input.value.trim();
-    if (L.secretChanged(newKey)) body.apiKey = newKey;
-    if (L.secretChanged(password.input.value)) body.password = password.input.value;
+    const newKey = key.update();
+    if (newKey !== undefined) body.apiKey = newKey;
+    const newPassword = password.update();
+    if (newPassword !== undefined) body.password = newPassword;
     try {
       await api("config", { method: "PUT", body: { opensubtitles: body } });
     } catch (err) {
@@ -1026,8 +1054,10 @@ function subtitlesForm(onSaved = () => {}, extra = []) {
     toast("Saved");
     await load();
     await refreshStatus();
-    if (state.status.opensubtitlesConfigured) onSaved();
-    else note.say("Saved. Subtitle search turns on once a key is filled in.");
+    if (state.status.opensubtitlesConfigured) {
+      note.say("");
+      onSaved();
+    } else note.say("Saved. Subtitle search turns on once a key is filled in.");
   });
   async function load() {
     const c = await api("config");
@@ -1240,15 +1270,23 @@ defineView("review", {
 
     const sync = () => {
       const ready = state.status.tmdbConfigured;
-      const u = state.unmatched || { shows: [], movies: [] };
-      const entries = ready ? [...u.shows.map((e) => ({ ...e, type: "show" })), ...u.movies.map((e) => ({ ...e, type: "movie" }))] : [];
-      const total = u.shows.length + u.movies.length;
-      headline.textContent = total === 0 ? "Everything is recognised." : plural(total, "title needs a look", "titles need a look");
-      lead.textContent =
-        total === 0
-          ? "Every show and movie in your folders has its poster and details."
-          : "Pixel Pantry couldn't tell for sure which show or movie these are. Pick the right one and it gets its poster on the TV.";
-      setup.hidden = ready || total === 0;
+      const entries = L.reviewList(state.unmatched, state.status);
+      const total = entries.length;
+      // "recognised" is only true once there is a key and the files have been gone through
+      const [title, text] = !ready
+        ? ["Nothing to look at yet", ""]
+        : total > 0
+          ? [
+              plural(total, "title needs a look", "titles need a look"),
+              "Pixel Pantry couldn't tell for sure which show or movie these are. Pick the right one and it gets its poster on the TV.",
+            ]
+          : L.scanning(state.status)
+            ? ["Checking your files…", "Anything Pixel Pantry can't recognise will show up here."]
+            : ["Everything is recognised.", "Every show and movie in your folders has its poster and details."];
+      headline.textContent = title;
+      lead.textContent = text;
+      lead.hidden = !text;
+      setup.hidden = ready;
 
       const present = new Set();
       for (const entry of entries) {
@@ -1273,12 +1311,7 @@ defineView("review", {
     };
     sync();
     whileOpen(onUnmatched(sync));
-    whileOpen(
-      onStatus(() => {
-        if (setup.hidden === state.status.tmdbConfigured) return;
-        sync();
-      }),
-    );
+    whileOpen(onStatus(sync));
     refreshUnmatched();
   },
 });
