@@ -63,7 +63,7 @@ While the TV is using the server, the server keeps its computer from going to sl
 
 (The server also counts a stream response it is still reading from disk, but that lasts only seconds; it is not what covers a pause.)
 
-On Windows the server calls `SetThreadExecutionState(ES_SYSTEM_REQUIRED)` every 30 seconds while holding. That only resets Windows' idle timer: no power setting is changed, and nothing has to be undone when the server quits or crashes. The call goes through `bun:ffi`; if that fails in the packaged exe the log has a warning that mentions `kernel32` and keep-awake does nothing (everything else works).
+On Windows the server calls `SetThreadExecutionState(ES_SYSTEM_REQUIRED)` every 30 seconds while holding. That only resets Windows' idle timer: no power setting is changed, and nothing has to be undone when the server quits or crashes. The call goes through `bun:ffi`. If that fails in the packaged exe, keep-awake does nothing and everything else works. Two log texts say so: at start, the warning `keep-awake: kernel32.dll could not be opened; the PC will not be kept awake` followed by `keep-awake: not available on this platform`; and later, the first time the server tries to hold the computer awake (so only after the TV has used the server), the warning `keep-awake: SetThreadExecutionState failed`. The second case still leaves `keep-awake: Windows idle timer reset` in the log from start, so that line alone is not proof that it works.
 
 The setting is `keepAwake` in `config.json`, on by default. On the admin page it is under Settings, panel "Sleep", switch "Keep this computer awake while the TV is in use"; it takes effect without a restart. While holding, Home shows "Keeping this computer awake: the TV is using it". At start the server logs which case it is: `keep-awake: Windows idle timer reset` or `keep-awake: not available on this platform`.
 
@@ -93,5 +93,5 @@ Update by replacing the exe only; `data\` stays.
 - [ ] Firewall prompt appears on first run; allowing private networks lets the TV connect
 - [ ] The server is visible via mDNS from the TV app (no manual address needed)
 - [ ] `data\logs\server.log` is written; Quit stops the process
-- [ ] The log has `keep-awake: Windows idle timer reset` (not a `kernel32` warning) and `TV app in this build: 0.1.<N>`
+- [ ] The log has `TV app in this build: 0.1.<N>` and `keep-awake: Windows idle timer reset` at start, and after the TV has been used for a minute no `keep-awake:` warning (not `keep-awake: not available on this platform`, `keep-awake: kernel32.dll could not be opened...` or `keep-awake: SetThreadExecutionState failed`)
 - [ ] With a short Windows sleep timeout: the PC stays up while the TV plays and while the player is paused on screen, and sleeps about 15 minutes plus the timeout after the TV leaves the player
