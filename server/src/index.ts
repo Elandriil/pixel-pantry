@@ -10,6 +10,7 @@ import { dataDir } from "./paths";
 import { lanAddresses } from "./net";
 import { buildDeps } from "./server";
 import { startTray } from "./tray";
+import { loadTvApp } from "./tvApp";
 
 const dir = dataDir();
 for (const d of [dir, join(dir, "images"), join(dir, "logs")]) mkdirSync(d, { recursive: true });
@@ -30,9 +31,13 @@ const startWatcher = (libraries: Library[]) => {
 const sameFolders = (a: Library[], b: Library[]) =>
   a.length === b.length && a.every((l, i) => l.id === b[i]!.id && l.path === b[i]!.path);
 
+const tvApp = await loadTvApp({ embedded: Bun.embeddedFiles, envPath: process.env.PANTRY_TV_APK, log });
+if (tvApp) log.info(`TV app in this build: ${tvApp.versionName}`);
+
 const deps = buildDeps({
   dataDir: dir,
   log,
+  tvApp,
   onConfigSaved: (prev, next) => {
     if (next.startWithWindows !== prev.startWithWindows) void applyAutostart(next.startWithWindows, log);
     if (sameFolders(prev.libraries, next.libraries)) return;

@@ -26,6 +26,8 @@ export interface ProgressResponse { sessionId: number; watched: boolean }
 export interface DeleteResponse { trashed: string[] }
 export interface SubtitleListResponse { tracks: SubtitleTrack[] }
 export interface SubtitleSearchResponse { results: OsResult[] }
+/** `GET /api/app`: the TV app this server carries. */
+export interface AppInfo { versionCode: number; versionName: string; size: number; sha256: string; url: string }
 export interface InfoResponse { name: 'Pixel Pantry'; version: '1'; serverId: string /* the TV checks it before sending its token */ }
 export interface Settings { skipBackSeconds: number; skipForwardSeconds: number; autoplayNext: boolean }
 

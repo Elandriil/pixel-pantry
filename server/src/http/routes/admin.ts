@@ -165,6 +165,7 @@ export function adminRoutes(deps: Deps): Hono<Env> {
     const scan = scanner.status();
     return c.json({
       version: "1",
+      tvAppVersion: deps.tvApp?.versionName ?? null,
       platform: process.platform,
       setupDone: cfg.setupDone,
       port: cfg.port,

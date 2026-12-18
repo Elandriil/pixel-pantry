@@ -13,6 +13,7 @@ import { ImageStore } from "./metadata/images";
 import { TmdbClient } from "./metadata/tmdb";
 import { resolveFfprobePath } from "./paths";
 import { OsClient } from "./subtitles/opensubtitles";
+import type { TvApp } from "./tvApp";
 
 export const configPath = (dir: string) => join(dir, "config.json");
 
@@ -25,6 +26,7 @@ export function buildDeps(opts: {
   log: Logger;
   onConfigSaved: (prev: Config, next: Config) => void;
   quit: () => void;
+  tvApp?: TvApp | null;
 }): Deps & { db: Database } {
   const { dataDir, log } = opts;
   const cfgFile = configPath(dataDir);
@@ -70,5 +72,6 @@ export function buildDeps(opts: {
     trash: (paths) => trashPaths(paths),
     now: Date.now,
     quit: () => opts.quit(),
+    tvApp: opts.tvApp ?? null,
   };
 }

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Deps } from "./deps";
 import { HttpError } from "./errors";
 import { apiGuard, pairRoutes } from "./auth";
+import { appRoutes } from "./routes/app";
 import { adminRoutes } from "./routes/admin";
 import { catalogRoutes } from "./routes/catalog";
 import { playbackRoutes } from "./routes/playback";
@@ -12,7 +13,7 @@ import { subtitleRoutes } from "./routes/subtitles";
 export { HttpError };
 
 /** Route modules mounted under `/api`. */
-const registerRoutes: ((deps: Deps) => Hono)[] = [pairRoutes, catalogRoutes, streamRoutes, playbackRoutes, subtitleRoutes, scanRoutes];
+const registerRoutes: ((deps: Deps) => Hono)[] = [pairRoutes, catalogRoutes, streamRoutes, playbackRoutes, subtitleRoutes, scanRoutes, appRoutes];
 
 export function buildApp(deps: Deps): Hono {
   const app = new Hono();

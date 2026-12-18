@@ -619,11 +619,13 @@ defineView("help", {
     const scanError = el("div", { class: "notice bad", hidden: true });
     const addresses = el("ul", { class: "address-list" });
     const version = el("p", { class: "muted small" });
+    const tvApp = el("p", { class: "muted small" });
     const reach = el("section", { class: "panel" }, [
       el("h2", { text: "If the TV can't find this computer" }),
       el("p", { class: "muted", text: "Both need to be on the same home network. If the TV still doesn't find it, type one of these addresses on the TV." }),
       addresses,
       version,
+      tvApp,
     ]);
 
     const onlyProblems = el("input", { type: "checkbox" });
@@ -672,6 +674,8 @@ defineView("help", {
           : [el("li", { class: "muted", text: "No network address found." })]),
       );
       version.textContent = "Pixel Pantry server, version " + now.version;
+      tvApp.hidden = !now.tvAppVersion;
+      tvApp.textContent = "TV app in this build: " + now.tvAppVersion;
     };
     update();
     whileOpen(onStatus(update));

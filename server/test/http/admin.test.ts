@@ -513,3 +513,10 @@ test("the page's script never builds markup from text or opens browser dialogs",
     expect([name, /<\/(script|style)/i.test(read(name))]).toEqual([name, false]);
   }
 });
+
+test("status names the TV app this build carries", async () => {
+  const tvApp = { versionCode: 47, versionName: "0.1.47", size: 1, sha256: "0".repeat(64), blob: new Blob(["x"]) };
+  const status = async (deps = makeDeps()) => (await request(buildApp(deps), "/admin/api/status", undefined, LOCAL)).json;
+  expect((await status(makeDeps({ tvApp }))).tvAppVersion).toBe("0.1.47");
+  expect((await status()).tvAppVersion).toBeNull();
+});

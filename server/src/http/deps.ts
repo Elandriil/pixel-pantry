@@ -5,6 +5,7 @@ import type { Scanner } from "../library/scanner";
 import type { Logger } from "../log";
 import type { ImageStore } from "../metadata/images";
 import type { TmdbClient } from "../metadata/tmdb";
+import type { TvApp } from "../tvApp";
 import type { OsClient } from "../subtitles/opensubtitles";
 import type { TvPresence } from "./auth";
 
@@ -23,4 +24,6 @@ export interface Deps {
   trash: (paths: string[]) => Promise<void>;
   now: () => number;
   quit: () => void;
+  /** The TV app this build carries, if any. */
+  tvApp?: TvApp | null;
 }
