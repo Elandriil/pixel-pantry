@@ -49,6 +49,19 @@ TV: you uninstall it, install the new build over ADB and pair with the server ag
 A debug build is signed with the debug key, so it no longer installs over the release-signed app on the TV
 (`adb install -r` fails with a signature mismatch); uninstall first, or use the emulator for debug builds.
 
+### Updating through the server
+
+The server's exe carries the release APK. To ship a change to the TV: commit it (that raises `versionCode`), run
+`bash scripts/package-win.sh` in `../server` (it builds the release APK first and compiles it into the exe), publish
+or copy the new `PixelPantry.exe` to the PC and replace the old one. The TV compares versions when the app comes to
+the foreground, after connecting and when Settings opens, and offers "Update available" on Home; "Update to
+<version>" stays in Settings. Android confirms the install itself (on the Android TV 14 emulator Cancel is focused:
+LEFT, then OK) and afterwards shows the TV's home screen; open the app from there. Address and pairing survive.
+
+The one time this does not work is when the signing key changed (the first release-signed build replacing a
+debug-signed or older app): `adb uninstall app.pixelpantry.tv`, then
+`adb install <path to the release APK, e.g. ../server/dist/cache/tv-app/tv-app.apk>`, then pair with the PIN again.
+
 ## Emulator
 
 One-time AVD creation (run the avdmanager that lives inside the SDK so it finds the system image):

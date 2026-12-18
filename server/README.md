@@ -57,10 +57,25 @@ On the Windows PC: download the zip, extract it, and copy the `win` folder anywh
 5. Optional: OpenSubtitles account (opensubtitles.com, API consumer key plus username and password).
 6. The TV app finds the server automatically and asks once for the **TV code** shown in Setup and on Home; "Get a new code" on Home makes a new one and disconnects every TV. Adding a folder starts a check for new files by itself; "Check for new files" on Home starts one by hand.
 
+## Keeping the computer awake
+
+While the TV is using the server, the server keeps its computer from going to sleep. The rule: the computer is held awake while the last request that carried the paired TV's token is less than 15 minutes old. While playing, the TV reports progress every 30 seconds. While the player is on screen and not playing (paused, or on the last frame after the end), the TV app calls `GET /api/ping` every 5 minutes, so a paused film keeps the computer awake for as long as the player stays on screen. From the background, in standby or on any other screen the app sends nothing, and about 15 minutes after the last request the computer sleeps on its own timeout again. Only system sleep is held off; the display may turn off.
+
+(The server also counts a stream response it is still reading from disk, but that lasts only seconds; it is not what covers a pause.)
+
+On Windows the server calls `SetThreadExecutionState(ES_SYSTEM_REQUIRED)` every 30 seconds while holding. That only resets Windows' idle timer: no power setting is changed, and nothing has to be undone when the server quits or crashes. The call goes through `bun:ffi`; if that fails in the packaged exe the log has a warning that mentions `kernel32` and keep-awake does nothing (everything else works).
+
+The setting is `keepAwake` in `config.json`, on by default. On the admin page it is under Settings, panel "Sleep", switch "Keep this computer awake while the TV is in use"; it takes effect without a restart. While holding, Home shows "Keeping this computer awake: the TV is using it". At start the server logs which case it is: `keep-awake: Windows idle timer reset` or `keep-awake: not available on this platform`.
+
+## Updating the TV app
+
+The exe carries the TV app. The TV checks when the app comes to the foreground, after connecting and when Settings opens, and on Home it shows "Update available" with the two versions and the buttons Later and Update (focus on Update). Later, BACK, cancelling, a failed download or declining Android's confirmation all keep that dialog away for 20 hours; Settings keeps a row "Update to <version>" the whole time. The first time, Android asks to allow Pixel Pantry to install apps ("Open settings", turn it on, BACK). Then the TV shows "Downloading… N %" and Android's own confirmation; on the Android TV 14 emulator it opens with Cancel focused, so press LEFT, then OK. After the install Android shows the TV's home screen and the updated app is opened from there. BACK on "Installing…" cancels. The address and the pairing survive an update. The log has `TV app in this build: 0.1.<N>` at start, and the admin page shows it under Help & logs.
+
 ## Security model
 
 - The admin page (`/`, `/admin/*`) answers loopback connections only, and only with a `localhost` / `127.0.0.1` Host header (no DNS rebinding).
 - The media API (`/api/*`) listens on all interfaces for the TV, but every route except `GET /api/info` and `POST /api/pair` needs the paired TV's token (`Authorization: Bearer`), and every request must name the server by IP, `.local` name or localhost. A web page visited on the LAN therefore cannot read or change anything: it cannot add the header without a CORS preflight (never granted), and a rebinding domain fails the Host check.
+- `GET /api/app` and `GET /api/app/apk` (the TV app update) are served to the paired TV only (bearer token). The API is plain HTTP, so what stops another machine on the network from handing the TV a different app is Android itself: it installs an update only when it is signed with the same key as the installed app (the owner's release key, which is not in the repository). `GET /api/ping` does nothing but count as TV activity.
 - Pairing: the TV sends the 6-digit PIN from the admin page once and gets a token tied to this server's `serverId`; five wrong PINs lock pairing for a minute. The secrets live in `data/config.json`, so protect that folder like any other file of your Windows account.
 - Not covered: traffic is plain HTTP on the LAN, and whoever has the PIN or physical access to a paired TV has the same access as the TV.
 
@@ -78,3 +93,5 @@ Update by replacing the exe only; `data\` stays.
 - [ ] Firewall prompt appears on first run; allowing private networks lets the TV connect
 - [ ] The server is visible via mDNS from the TV app (no manual address needed)
 - [ ] `data\logs\server.log` is written; Quit stops the process
+- [ ] The log has `keep-awake: Windows idle timer reset` (not a `kernel32` warning) and `TV app in this build: 0.1.<N>`
+- [ ] With a short Windows sleep timeout: the PC stays up while the TV plays and while the player is paused on screen, and sleeps about 15 minutes plus the timeout after the TV leaves the player

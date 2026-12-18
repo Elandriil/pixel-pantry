@@ -284,3 +284,40 @@ With the APK inside, the Windows zip is about 120 MB, over GitHub's 100 MB limit
   left as it is until the owner removes it; the READMEs point to the release.
 - **Not chosen: two files on the `dist` branch** (`PixelPantry-win.zip` and a separate `ffprobe-win.zip`). No new
   tooling, but a first install would be two downloads extracted into one folder.
+
+## Found while building (2026-12-18)
+
+What turned out differently from the design above, decided during the build. Each is small enough to change back.
+
+- **A pause is covered by a ping, not by the open stream.** Bun reads a requested file range into memory within
+  seconds and has no "response fully sent" signal, so the server sees a stream end long before the TV has the
+  data. "A stream response is still open" therefore only means "the server is still reading the file". The promise
+  that a long pause with the player on screen does not lose the server is kept from the TV side: while the player
+  is on screen and not playing, the app calls `GET /api/ping` (204, no side effects) every 5 minutes. It never does
+  so from the background, in standby or on another screen. A repeated progress report was not used because the
+  server counts watch time per report.
+- **An update flow that ends without installing snoozes the dialog like "Later"** (cancel, download error, size or
+  hash mismatch, declining Android's confirmation, an installer failure). Without this, declining Android's
+  confirmation brought "Update available" straight back over the "Update cancelled" toast. "Update to …" in
+  Settings stays available.
+- **BACK on "Installing…" cancels the update.** Android's confirmation can end up out of reach (a second instance
+  of the app on top of it); the dialog then had no way out short of a force-stop.
+- **The app checks when it resumes, and once more after the connect screen succeeds.** Android TV's "install
+  unknown apps" screen is a side panel that only pauses the app, so a check tied to "started" never continued
+  the update after the permission was granted.
+- **After the install the launcher is shown.** Android 14 blocks the app from starting itself again
+  (`BAL_BLOCK`). Android's confirmation opens with Cancel focused: LEFT, then OK.
+- **The prompt's buttons are "Later | Update"** with the focus on Update, the order every other dialog in the app
+  uses; the sketch above draws them the other way round.
+- **A failed update check is logged** (logcat), as the design says; the plan's interface had left the logger out.
+- **The admin page says "Keeping this computer awake: the TV is using it"** under the TV card on Home, and the
+  switch has its own "Sleep" panel after "Starting up" in Settings.
+- **The Windows zip is 108 MB**, not about 120 MB. Still over GitHub's 100 MB limit for a branch.
+- **The release tag does not follow the source.** `win-latest` only anchors the download; the release notes name
+  the commit that was built.
+- **The ffprobe download picks upstream's newest release line** instead of a pinned one. The pinned 9.0 build
+  had been removed upstream and packaging no longer ran.
+
+Not fixed here, recorded in `docs/superpowers/notes/2026-10-26-server-deferred-findings.md`: for the same reason
+as the first point, a request for an open-ended range of a large file can be read into the server's memory faster
+than the TV takes it.

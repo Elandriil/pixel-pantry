@@ -10,8 +10,8 @@ A personal, LAN-only media server and Android TV app: a small replacement for Pl
 - **Audio.** Pick an audio track once and the rest of the show follows: the language is remembered per show, so a series with English and Japanese audio keeps playing in the one you chose.
 - **Housekeeping.** Continue watching, history and stats, delete to the Recycle Bin from the TV, an admin page on the PC for settings, status and logs.
 - **Pairing.** The TV finds the server on the network by itself (mDNS) and is paired once with a 6-digit PIN from the admin page.
-- **Self-update.** The server carries the current TV app inside its exe. When the server is newer than the app, the TV offers "Update available" (and a "Update to <version>" row in Settings), downloads the app from the server and installs it after one confirmation; no ADB, no USB stick.
-- **Keep awake.** With "Keep this computer awake while the TV is in use" (on by default) the PC does not go to sleep while the TV app is in use, and sleeps normally again about 15 minutes after the TV stops.
+- **Self-update.** The server carries the current TV app inside its exe. When the server is newer than the app, the TV offers "Update available" (and an "Update to <version>" row in Settings), downloads the app from the server and installs it after Android's own confirmation; no ADB, no USB stick.
+- **Keep awake.** With "Keep this computer awake while the TV is in use" (Settings, "Sleep"; on by default) the PC does not go to sleep while the TV app is playing, or while the player is on screen and paused. About 15 minutes after the TV last talked to the server (the player closed, another app, standby) the PC sleeps on its own timeout again. The display may still turn off.
 
 ## Download the server (Windows)
 
@@ -21,11 +21,11 @@ A personal, LAN-only media server and Android TV app: a small replacement for Pl
 2. Double-click `Start Pixel Pantry.vbs`. If SmartScreen warns, choose "More info", then "Run anyway". Allow it through Windows Firewall on **private** networks.
 3. Open `http://localhost:8765/admin`, add your library folders and a free [TMDB](https://www.themoviedb.org) API key, then click "Rescan now".
 
-To update, replace `PixelPantry.exe` with the one from a newer zip; the `data` folder next to it (database, settings, artwork) stays. The TV then offers its own update the next time it connects, so the app needs no sideloading after the first install. The full guide is `README.txt` inside the zip and [server/README.md](server/README.md).
+To update, replace `PixelPantry.exe` with the one from a newer zip; the `data` folder next to it (database, settings, artwork) stays. The TV then offers its own update the next time the app is opened, so the app needs no sideloading after the first install. The full guide is `README.txt` inside the zip and [server/README.md](server/README.md).
 
 ## The TV app
 
-The app is built from source and sideloaded over ADB the first time; there is no store build. After that it updates itself from the server. [tv/README.md](tv/README.md) has the build commands and the steps for a Sony Bravia (they apply to any Android TV / Google TV device).
+The app is built from source and sideloaded over ADB the first time; there is no store build. After that it updates itself from the server: on "Update available" choose "Update". The first time, Android asks to allow Pixel Pantry to install apps ("Open settings", turn it on, BACK); then it shows its own confirmation, which may open with Cancel focused (press LEFT, then OK). When the install is done the TV's home screen appears (Android does not let the app restart itself): open Pixel Pantry from there. The server address and the pairing are kept. [tv/README.md](tv/README.md) has the build commands and the steps for a Sony Bravia (they apply to any Android TV / Google TV device).
 
 ## Repository layout
 
