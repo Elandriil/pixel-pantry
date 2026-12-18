@@ -307,6 +307,386 @@ function go(name) {
   else location.hash = "#/" + name;
 }
 
+// ---------- pieces more than one view uses ----------
+
+/** The TV code as six boxes. `update(pin)` changes the digits in place. */
+function pinBlock(pin) {
+  const box = el("div", { class: "pin", attrs: { role: "img" } });
+  const update = (value) => {
+    const digits = String(value || "").split("");
+    box.setAttribute("aria-label", "TV code: " + digits.join(" "));
+    box.replaceChildren(...digits.map((d) => el("b", { text: d, attrs: { "aria-hidden": "true" } })));
+  };
+  update(pin);
+  return Object.assign(box, { update });
+}
+
+/** "Check for new files": starts a scan; disabled while one runs. Only for use inside a view's render. */
+function rescanButton(kind = "secondary") {
+  const b = button(
+    "Check for new files",
+    async () => {
+      try {
+        await api("scan", { method: "POST" });
+      } catch (err) {
+        toastError("Couldn't start checking for new files.", err);
+      }
+      await refreshStatus();
+    },
+    kind,
+  );
+  const update = () => lock(b, L.scanning(state.status));
+  update();
+  whileOpen(onStatus(update));
+  return b;
+}
+
+/** A progress bar drawn as a row of pixels, with a line of text above it. `update(label, done, total)`. */
+function meter() {
+  const text = el("span");
+  const numbers = el("span");
+  const fill = el("i");
+  const bar = el("div", { class: "meter", attrs: { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100 } }, [fill]);
+  const box = el("div", {}, [el("div", { class: "meter-label" }, [text, numbers]), bar]);
+  const update = (label, done, total) => {
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    text.textContent = label;
+    numbers.textContent = total > 0 ? done + " of " + total : "";
+    fill.style.width = pct + "%";
+    bar.setAttribute("aria-valuenow", pct);
+    bar.setAttribute("aria-label", label);
+  };
+  return Object.assign(box, { update });
+}
+
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+
+/** Every title waiting in Needs a look, shows and movies together, by name. */
+function reviewEntries() {
+  const u = state.unmatched;
+  if (!u) return [];
+  return [...u.shows.map((e) => ({ ...e, type: "show" })), ...u.movies.map((e) => ({ ...e, type: "movie" }))].sort((a, b) =>
+    a.parsedTitle.localeCompare(b.parsedTitle, undefined, { sensitivity: "base" }),
+  );
+}
+
+// ---------- Home ----------
+
+defineView("home", {
+  render(container) {
+    const headline = el("h1");
+    const address = el("p", { class: "lead" });
+    const problemList = el("div", { class: "stack" });
+
+    // Connect a TV
+    const pin = pinBlock(state.status.pairingPin);
+    const tvState = el("p", { class: "small" });
+    const newCode = button(
+      "Get a new code",
+      async () => {
+        const yes = await confirmDialog({
+          title: "Get a new code?",
+          body: "Every TV will ask for the new code the next time it connects.",
+          confirmLabel: "Get a new code",
+          danger: true,
+        });
+        if (!yes) return;
+        try {
+          await api("pairing/reset", { method: "POST" });
+          toast("New code ready");
+        } catch (err) {
+          toastError("Couldn't make a new code.", err);
+        }
+        await refreshStatus();
+      },
+      "quiet",
+    );
+    const tv = el("section", { class: "panel" }, [
+      el("h2", { text: "Connect a TV" }),
+      el("p", { class: "muted", text: "Open Pixel Pantry on the TV and type this code. You only do it once." }),
+      pin,
+      tvState,
+      el("p", { class: "small" }, [newCode]),
+    ]);
+
+    // Your library
+    const counts = el("p", { class: "counts" });
+    const lastChecked = el("span", { class: "muted" });
+    const idle = el("div", { class: "actions" }, [rescanButton(), lastChecked]);
+    const progress = meter();
+    const library = el("section", { class: "panel" }, [el("h2", { text: "Your library" }), counts, idle, progress]);
+
+    // Needs a look
+    const reviewTitle = el("h2");
+    const reviewList = el("ul", { class: "title-list" });
+    const review = el("section", { class: "panel" }, [
+      reviewTitle,
+      el("p", { class: "muted", text: "Pixel Pantry couldn't tell for sure which show or movie these are." }),
+      reviewList,
+      el("div", { class: "actions" }, [el("a", { class: "btn", href: "#/review", text: "Pick the right ones" })]),
+    ]);
+
+    container.append(el("header", { class: "head" }, [headline, address]), problemList, tv, library, review);
+
+    const count = (n, one, many) => el("span", {}, [el("b", { text: String(n) }), " " + (n === 1 ? one : many)]);
+
+    const update = () => {
+      const s = state.status;
+      const found = L.problems(s);
+      const busy = L.scanning(s);
+      headline.textContent = busy ? "Checking for new files…" : found.length ? "Pixel Pantry needs a look" : "Everything's running";
+      address.textContent = s.lanAddresses.length
+        ? "Your TV reaches this computer at " + s.lanAddresses[0] + ":" + s.port + "."
+        : "This computer has no network address right now, so a TV can't reach it.";
+
+      problemList.hidden = found.length === 0;
+      problemList.replaceChildren(
+        ...found.map((p) =>
+          el("div", { class: "notice" + (p.kind === "folder-missing" || p.kind === "scan-error" ? " bad" : "") }, [
+            el("span", { text: p.text }),
+            p.view ? el("a", { class: "btn secondary", href: "#/" + p.view, text: PROBLEM_ACTIONS[p.kind] }) : null,
+          ]),
+        ),
+      );
+
+      pin.update(s.pairingPin);
+      tvState.className = "small " + (s.tvPaired ? "ok-text" : "muted");
+      tvState.textContent = !s.tvPaired
+        ? "No TV has used this code yet."
+        : s.tvLastSeenAt === null
+          ? "A TV is connected."
+          : "A TV is connected, last seen " + L.relativeTime(s.tvLastSeenAt, Date.now()) + ".";
+
+      counts.replaceChildren(
+        count(s.counts.tv, "TV show", "TV shows"),
+        count(s.counts.anime, "anime", "anime"),
+        count(s.counts.movies, "movie", "movies"),
+      );
+      idle.hidden = busy;
+      progress.hidden = !busy;
+      lastChecked.textContent = "Last checked " + L.relativeTime(s.scan.finishedAt, Date.now());
+      if (busy) progress.update(L.phaseName(s.scan.phase) || "Checking for new files", s.scan.filesProcessed, s.scan.filesSeen);
+    };
+
+    const updateReview = () => {
+      const entries = reviewEntries();
+      review.hidden = entries.length === 0;
+      reviewTitle.textContent = plural(entries.length, "title needs a look", "titles need a look");
+      reviewList.replaceChildren(...entries.slice(0, 3).map((e) => el("li", { text: e.parsedTitle })));
+    };
+
+    update();
+    updateReview();
+    whileOpen(onStatus(update));
+    whileOpen(onUnmatched(updateReview));
+  },
+});
+
+/** What the button on a Home problem card says. */
+const PROBLEM_ACTIONS = {
+  "no-folders": "Add a folder",
+  "folder-missing": "Open library folders",
+  "scan-error": "See what happened",
+  "no-posters": "Set up posters",
+};
+
+// ---------- Settings ----------
+
+defineView("settings", {
+  render(container) {
+    // start with the computer
+    const autostart = el("input", { type: "checkbox", disabled: true });
+    autostart.addEventListener("change", async () => {
+      autostart.disabled = true;
+      try {
+        await api("config", { method: "PUT", body: { startWithWindows: autostart.checked } });
+        toast("Saved");
+      } catch (err) {
+        autostart.checked = !autostart.checked;
+        toastError("Couldn't save that setting.", err);
+      }
+      autostart.disabled = false;
+    });
+    const startup = el("section", { class: "panel" }, [
+      el("h2", { text: "Starting up" }),
+      el("label", { class: "switch" }, [autostart, el("span", { text: L.autostartLabel(state.status.platform) })]),
+      el("p", { class: "muted small", text: "Pixel Pantry starts by itself when this computer is turned on, so the TV always finds it." }),
+    ]);
+
+    // port
+    const port = el("input", { class: "input", type: "number", id: "port", min: 1, max: 65535, attrs: { inputmode: "numeric" } });
+    const portError = el("p", { class: "field-error", hidden: true, attrs: { role: "alert" } });
+    const restart = el("div", { class: "notice", hidden: true, attrs: { role: "status" } });
+    const savePort = button("Save port", async () => {
+      const value = Number(port.value);
+      const valid = Number.isInteger(value) && value >= 1 && value <= 65535;
+      portError.hidden = valid;
+      port.setAttribute("aria-invalid", String(!valid));
+      if (!valid) {
+        portError.textContent = "The port is a whole number from 1 to 65535.";
+        return;
+      }
+      try {
+        const r = await api("config", { method: "PUT", body: { port: value } });
+        if (r.restartRequired) {
+          restart.replaceChildren(
+            el("span", {
+              text: "Restart Pixel Pantry to use the new port. After that this page is at http://localhost:" + value + "/admin.",
+            }),
+          );
+          restart.hidden = false;
+        } else toast("Saved");
+      } catch (err) {
+        toastError("Couldn't save the port.", err);
+      }
+    });
+    const network = el("section", { class: "panel" }, [
+      el("h2", { text: "Port" }),
+      el("div", { class: "field" }, [
+        el("label", { attrs: { for: "port" }, text: "Port number" }),
+        port,
+        portError,
+        el("span", {
+          class: "hint",
+          text: "The number at the end of this page's address, which the TV uses too. Change it only if another program on this computer needs the same one. A change takes effect after a restart.",
+        }),
+      ]),
+      el("div", { class: "actions" }, [savePort]),
+      restart,
+    ]);
+
+    // quit
+    const quit = button(
+      "Quit server",
+      async () => {
+        const yes = await confirmDialog({
+          title: "Quit Pixel Pantry?",
+          body: "The TV app will stop working until it is started again.",
+          confirmLabel: "Quit server",
+          danger: true,
+        });
+        if (!yes) return;
+        try {
+          await api("quit", { method: "POST" });
+        } catch (err) {
+          return void toastError("Couldn't quit the server.", err);
+        }
+        stopped();
+      },
+      "danger",
+    );
+    const stop = el("section", { class: "panel" }, [
+      el("h2", { text: "Quit" }),
+      el("p", { class: "muted", text: "Stops Pixel Pantry on this computer. Start it again the way you usually do." }),
+      el("div", { class: "actions" }, [quit]),
+    ]);
+
+    container.append(pageHead("Settings"), startup, network, stop);
+
+    api("config")
+      .then((c) => {
+        autostart.checked = c.startWithWindows;
+        autostart.disabled = false;
+        port.value = c.port;
+      })
+      .catch((err) => toastError("Couldn't load the settings.", err));
+  },
+});
+
+/** After Quit: nothing on the page works any more, so it says so and stops asking the server. */
+function stopped() {
+  pollRun++;
+  clearTimeout(statusTimer);
+  for (const undo of cleanups.splice(0)) undo();
+  document.title = "Pixel Pantry has stopped";
+  document.body.replaceChildren(
+    el("main", { class: "view stopped" }, [
+      el("h1", { text: "Pixel Pantry has stopped." }),
+      el("p", { class: "lead", text: "Start it again to use this page and the TV app." }),
+    ]),
+  );
+}
+
+// ---------- Help & logs ----------
+
+defineView("help", {
+  render(container) {
+    const scanError = el("div", { class: "notice bad", hidden: true });
+    const addresses = el("ul", { class: "address-list" });
+    const version = el("p", { class: "muted small" });
+    const reach = el("section", { class: "panel" }, [
+      el("h2", { text: "If the TV can't find this computer" }),
+      el("p", { class: "muted", text: "Both need to be on the same home network. If the TV still doesn't find it, type one of these addresses on the TV." }),
+      addresses,
+      version,
+    ]);
+
+    const onlyProblems = el("input", { type: "checkbox" });
+    const list = el("div", { class: "log", attrs: { role: "log", tabindex: 0, "aria-label": "Activity log" } });
+    let lines = [];
+    const shown = () => (onlyProblems.checked ? lines.filter((l) => L.logLevel(l) !== "info") : lines);
+    const draw = () => {
+      const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
+      const visible = shown();
+      list.replaceChildren(
+        ...(visible.length
+          ? visible.map((l) => el("div", { class: "log-line " + L.logLevel(l), text: l }))
+          : [el("div", { class: "muted", text: onlyProblems.checked ? "No problems in the log." : "Nothing in the log yet." })]),
+      );
+      if (atBottom) list.scrollTop = list.scrollHeight;
+    };
+    onlyProblems.addEventListener("change", draw);
+    const copy = button(
+      "Copy",
+      async () => {
+        try {
+          await navigator.clipboard.writeText(shown().join("\n"));
+          toast("Copied");
+        } catch (err) {
+          toastError("Couldn't copy the log.", err);
+        }
+      },
+      "secondary",
+    );
+    const log = el("section", { class: "panel" }, [
+      el("h2", { text: "Activity log" }),
+      el("p", { class: "muted", text: "What Pixel Pantry has been doing. Useful when asking someone for help." }),
+      el("div", { class: "actions" }, [el("label", { class: "switch" }, [onlyProblems, el("span", { text: "Only problems" })]), copy]),
+      list,
+    ]);
+
+    container.append(pageHead("Help & logs"), scanError, reach, log);
+
+    const update = () => {
+      const now = state.status;
+      scanError.hidden = !now.lastScanError;
+      scanError.replaceChildren(el("span", { text: "The last check for new files failed: " + now.lastScanError }));
+      addresses.replaceChildren(
+        ...(now.lanAddresses.length
+          ? now.lanAddresses.map((ip) => el("li", { text: "http://" + ip + ":" + now.port }))
+          : [el("li", { class: "muted", text: "No network address found." })]),
+      );
+      version.textContent = "Pixel Pantry server, version " + now.version;
+    };
+    update();
+    whileOpen(onStatus(update));
+
+    const load = async () => {
+      try {
+        const next = (await api("log?n=200")).lines;
+        // leave the list alone when nothing new came in, so a text selection survives
+        if (next.length === lines.length && next[next.length - 1] === lines[lines.length - 1]) return;
+        lines = next;
+        draw();
+      } catch {}
+    };
+    draw();
+    load().then(() => (list.scrollTop = list.scrollHeight));
+    const timer = setInterval(load, 5000);
+    whileOpen(() => clearInterval(timer));
+  },
+});
+
 // ---------- start ----------
 
 function start() {
