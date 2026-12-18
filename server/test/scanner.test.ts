@@ -80,7 +80,7 @@ function season(n: number, episodes: number[], idBase: number): TmdbSeason {
 }
 
 function severance(ctx: ReturnType<typeof setup>) {
-  ctx.tmdb.tvSearchResults = [{ id: 95396, title: "Severance", originalTitle: null, year: 2022, popularity: 50 }];
+  ctx.tmdb.tvSearchResults = [{ id: 95396, title: "Severance", originalTitle: null, year: 2022, popularity: 50, posterPath: null }];
   ctx.tmdb.tvDetailsById[95396] = tvDetails(95396, "Severance", [[1, 9], [2, 10]]);
   ctx.tmdb.seasonsByIdAndNumber["95396:2"] = season(2, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 1000);
   const a = ctx.file("tv/Severance/Season 02/Severance S02E04.mkv");
@@ -192,7 +192,7 @@ test("vanished file hides item and show; restored file revives them", async () =
 
 test("anime absolute numbering maps through TMDB season counts", async () => {
   const ctx = setup();
-  ctx.tmdb.tvSearchResults = [{ id: 209867, title: "Frieren", originalTitle: null, year: 2023, popularity: 30 }];
+  ctx.tmdb.tvSearchResults = [{ id: 209867, title: "Frieren", originalTitle: null, year: 2023, popularity: 30, posterPath: null }];
   ctx.tmdb.tvDetailsById[209867] = tvDetails(209867, "Frieren", [[0, 3], [1, 12], [2, 16]]);
   ctx.tmdb.seasonsByIdAndNumber["209867:2"] = season(2, [1, 2, 3], 5000);
   ctx.file("anime/Frieren/Frieren - 13.mkv");
@@ -309,11 +309,11 @@ test("a scan without a TMDB key retries as soon as the key is set", async () => 
 test("low-confidence match sets tmdb_id and names the match in match_error; a later high match clears it", async () => {
   const ctx = setup();
   ctx.tmdb.tvSearchResults = [
-    { id: 209867, title: "Frieren: Beyond Journey's End", originalTitle: "葬送のフリーレン", year: 2023, popularity: 30 },
+    { id: 209867, title: "Frieren: Beyond Journey's End", originalTitle: "葬送のフリーレン", year: 2023, popularity: 30, posterPath: null },
   ];
   ctx.tmdb.tvDetailsById[209867] = tvDetails(209867, "Frieren: Beyond Journey's End", [[1, 28]]);
   ctx.tmdb.seasonsByIdAndNumber["209867:1"] = season(1, [5], 5000);
-  ctx.tmdb.movieSearchResults = [{ id: 129, title: "Spirited Away", originalTitle: "千と千尋の神隠し", year: 2001, popularity: 9 }];
+  ctx.tmdb.movieSearchResults = [{ id: 129, title: "Spirited Away", originalTitle: "千と千尋の神隠し", year: 2001, popularity: 9, posterPath: null }];
   ctx.tmdb.movieDetailsById[129] = {
     id: 129, title: "Spirited Away", release_date: "2001-07-20", overview: "", poster_path: null, backdrop_path: null,
     vote_average: 8.5, genres: [], runtime: 125,
@@ -332,7 +332,7 @@ test("low-confidence match sets tmdb_id and names the match in match_error; a la
 
 test("two parsed keys matching the same TMDB show end up as one show with all episodes", async () => {
   const ctx = setup();
-  ctx.tmdb.tvSearchResults = [{ id: 57243, title: "Doctor Who", originalTitle: null, year: 2005, popularity: 90 }];
+  ctx.tmdb.tvSearchResults = [{ id: 57243, title: "Doctor Who", originalTitle: null, year: 2005, popularity: 90, posterPath: null }];
   ctx.tmdb.tvDetailsById[57243] = tvDetails(57243, "Doctor Who", [[1, 13]]);
   ctx.tmdb.seasonsByIdAndNumber["57243:1"] = season(1, [1, 2, 3], 7000);
   const a = ctx.file("tv/Doctor Who/Season 01/Doctor Who S01E01.mkv"); // key tv:doctor who:
@@ -364,7 +364,7 @@ test("two parsed keys matching the same TMDB show end up as one show with all ep
 
 test("a show matched 8 days ago refetches its TMDB details and gains the new season", async () => {
   const ctx = setup();
-  ctx.tmdb.tvSearchResults = [{ id: 95396, title: "Severance", originalTitle: null, year: 2022, popularity: 50 }];
+  ctx.tmdb.tvSearchResults = [{ id: 95396, title: "Severance", originalTitle: null, year: 2022, popularity: 50, posterPath: null }];
   ctx.tmdb.tvDetailsById[95396] = tvDetails(95396, "Severance", [[1, 9]]);
   ctx.tmdb.seasonsByIdAndNumber["95396:1"] = season(1, [1], 1000);
   ctx.file("tv/Severance/Season 01/Severance S01E01.mkv");
@@ -392,7 +392,7 @@ test("a show matched 8 days ago refetches its TMDB details and gains the new sea
 
 test("a refresh keeps a low-confidence note", async () => {
   const ctx = setup();
-  ctx.tmdb.tvSearchResults = [{ id: 1, title: "Something Else", originalTitle: null, year: null, popularity: 1 }];
+  ctx.tmdb.tvSearchResults = [{ id: 1, title: "Something Else", originalTitle: null, year: null, popularity: 1, posterPath: null }];
   ctx.tmdb.tvDetailsById[1] = tvDetails(1, "Something Else", [[1, 3]]);
   ctx.file("tv/Odd/Season 01/Odd S01E01.mkv");
   await ctx.scanner.scan();
@@ -447,7 +447,7 @@ test("a group that throws is logged and skipped; other groups and hideEmpty stil
 
 test("a merged alias key maps absolute anime numbers with the canonical show's seasons", async () => {
   const ctx = setup();
-  ctx.tmdb.tvSearchResults = [{ id: 209867, title: "Frieren", originalTitle: null, year: 2023, popularity: 30 }];
+  ctx.tmdb.tvSearchResults = [{ id: 209867, title: "Frieren", originalTitle: null, year: 2023, popularity: 30, posterPath: null }];
   ctx.tmdb.tvDetailsById[209867] = tvDetails(209867, "Frieren", [[1, 28]]);
   ctx.tmdb.seasonsByIdAndNumber["209867:1"] = season(1, [1, 13, 14], 5000);
   ctx.tmdb.seasonsByIdAndNumber["209867:2"] = season(2, [1, 2], 6000);
@@ -473,7 +473,7 @@ test("a low-confidence show with a matched show's TMDB id stays separate until c
   ctx.tmdb.tvDetailsById[209867] = tvDetails(209867, "Frieren: Beyond Journey's End", [[1, 28]]);
   ctx.tmdb.seasonsByIdAndNumber["209867:1"] = season(1, [1, 2], 5000);
   ctx.tmdb.tvSearchResults = [
-    { id: 209867, title: "Frieren: Beyond Journey's End", originalTitle: "葬送のフリーレン", year: 2023, popularity: 30 },
+    { id: 209867, title: "Frieren: Beyond Journey's End", originalTitle: "葬送のフリーレン", year: 2023, popularity: 30, posterPath: null },
   ];
   ctx.repo.setOverride("anime:frieren:", "show", 209867); // the canonical show, confirmed
   ctx.file("anime/Frieren/Frieren S01E01.mkv");
@@ -531,7 +531,7 @@ test("multi-episode file sets episode_end", async () => {
 test("movie with override uses override tmdb id", async () => {
   const ctx = setup();
   ctx.repo.setOverride("movies:heat:1995", "movie", 949);
-  ctx.tmdb.movieSearchResults = [{ id: 1, title: "Heat", originalTitle: null, year: 1995, popularity: 1 }];
+  ctx.tmdb.movieSearchResults = [{ id: 1, title: "Heat", originalTitle: null, year: 1995, popularity: 1, posterPath: null }];
   ctx.tmdb.movieDetailsById[949] = {
     id: 949,
     title: "Heat",
@@ -664,7 +664,7 @@ test("a show whose folder year is a season's year still matches: the search retr
     async searchTv(q, y) {
       calls.push(y);
       // TMDB's first_air_date_year=2009 excludes a show that first aired in 2007
-      return y === 2009 ? [] : [{ id: 1200, title: "Darker than Black", originalTitle: "Darker than Black", year: 2007, popularity: 30 }];
+      return y === 2009 ? [] : [{ id: 1200, title: "Darker than Black", originalTitle: "Darker than Black", year: 2007, popularity: 30, posterPath: null }];
     },
     tvDetails: (id) => fake.tvDetails(id),
     tvSeason: (id, s) => fake.tvSeason(id, s),
@@ -780,7 +780,7 @@ test("removing a library from the settings hides its files at the next scan", as
 
 test("episodes TMDB does not list do not refetch their season on rescan", async () => {
   const ctx = setup();
-  ctx.tmdb.tvSearchResults = [{ id: 95396, title: "Severance", originalTitle: null, year: 2022, popularity: 50 }];
+  ctx.tmdb.tvSearchResults = [{ id: 95396, title: "Severance", originalTitle: null, year: 2022, popularity: 50, posterPath: null }];
   ctx.tmdb.tvDetailsById[95396] = tvDetails(95396, "Severance", [[1, 9], [2, 10]]);
   ctx.tmdb.seasonsByIdAndNumber["95396:2"] = season(2, [1, 2, 3, 4], 1000); // E05 not listed
   ctx.file("tv/Severance/Season 02/Severance S02E04.mkv");
@@ -812,7 +812,7 @@ test("anime item keeps its id when the show matches later", async () => {
   const show = ctx.repo.getShowByKey("anime:frieren:")!;
   const before = ctx.repo.getEpisode(show.id, 1, 13)!;
 
-  ctx.tmdb.tvSearchResults = [{ id: 209867, title: "Frieren", originalTitle: null, year: 2023, popularity: 30 }];
+  ctx.tmdb.tvSearchResults = [{ id: 209867, title: "Frieren", originalTitle: null, year: 2023, popularity: 30, posterPath: null }];
   ctx.tmdb.tvDetailsById[209867] = tvDetails(209867, "Frieren", [[1, 12], [2, 16]]);
   ctx.tmdb.seasonsByIdAndNumber["209867:2"] = season(2, [1, 2], 5000);
   ctx.clock.t += DAY;

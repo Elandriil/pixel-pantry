@@ -252,7 +252,7 @@ test("unmatched lists shows and movies without a tmdb id, not hidden", async () 
   const app = buildApp(deps);
   const r = await request(app, "/admin/api/unmatched", undefined, LOCAL);
   expect(r.status).toBe(200);
-  const none = { lowConfidence: false, tmdbId: null, matchedTitle: null };
+  const none = { lowConfidence: false, tmdbId: null, matchedTitle: null, posterPath: null };
   expect(r.json.shows).toEqual([
     { id: showId, parsedTitle: "Mystery", year: null, category: "anime", error: "No TMDB match", fileCount: 2, ...none },
   ]);
@@ -264,10 +264,10 @@ test("unmatched lists shows and movies without a tmdb id, not hidden", async () 
 test("unmatched also lists low-confidence matches, flagged", async () => {
   const deps = makeDeps();
   const { showId } = seedShow(deps.repo, { title: "Sousou no Frieren", category: "anime", seasons: [[1]] });
-  deps.repo.updateShowMeta(showId, { tmdb_id: 209867, title: "Frieren: Beyond Journey's End" });
+  deps.repo.updateShowMeta(showId, { tmdb_id: 209867, title: "Frieren: Beyond Journey's End", poster_path: "/frieren.jpg" });
   deps.repo.setShowMatchError(showId, "Low-confidence match: Frieren: Beyond Journey's End", 1);
   const movieId = seedMovie(deps.repo, "Sen to Chihiro");
-  deps.repo.updateItemMeta(movieId, { tmdb_id: 129, title: "Spirited Away" });
+  deps.repo.updateItemMeta(movieId, { tmdb_id: 129, title: "Spirited Away", poster_path: "/spirited.jpg" });
   deps.repo.setItemMatchError(movieId, "Low-confidence match: Spirited Away", 1);
   const app = buildApp(deps);
   const r = await request(app, "/admin/api/unmatched", undefined, LOCAL);
@@ -275,10 +275,12 @@ test("unmatched also lists low-confidence matches, flagged", async () => {
     {
       id: showId, parsedTitle: "Sousou no Frieren", year: null, category: "anime",
       error: "Low-confidence match: Frieren: Beyond Journey's End", fileCount: 1,
-      lowConfidence: true, tmdbId: 209867, matchedTitle: "Frieren: Beyond Journey's End",
+      lowConfidence: true, tmdbId: 209867, matchedTitle: "Frieren: Beyond Journey's End", posterPath: "/frieren.jpg",
     },
   ]);
-  expect(r.json.movies).toMatchObject([{ id: movieId, lowConfidence: true, tmdbId: 129, matchedTitle: "Spirited Away" }]);
+  expect(r.json.movies).toMatchObject([
+    { id: movieId, lowConfidence: true, tmdbId: 129, matchedTitle: "Spirited Away", posterPath: "/spirited.jpg" },
+  ]);
 });
 
 test("tmdb search validates input and maps TMDB failures to 503", async () => {
@@ -290,7 +292,7 @@ test("tmdb search validates input and maps TMDB failures to 503", async () => {
   expect(down.status).toBe(503);
   expect(typeof down.json.error).toBe("string");
 
-  const results = [{ id: 7, title: "Lost", originalTitle: null, year: 2004, popularity: 1 }];
+  const results = [{ id: 7, title: "Lost", originalTitle: null, year: 2004, popularity: 1, posterPath: null }];
   const search = spyOn(deps.tmdb, "searchMovie").mockResolvedValue(results);
   const ok = await request(app, "/admin/api/tmdb/search?type=movie&q=Lost&year=2004", undefined, LOCAL);
   expect(ok.status).toBe(200);

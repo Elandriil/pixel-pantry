@@ -16,6 +16,8 @@ export type TmdbSearchResult = {
   originalTitle: string | null;
   year: number | null;
   popularity: number;
+  /** TMDB's `poster_path` (e.g. `/abc.jpg`), for showing the candidate on the admin page. */
+  posterPath: string | null;
 };
 
 export type TmdbTvDetails = {
@@ -68,6 +70,7 @@ type RawResult = {
   first_air_date?: string;
   release_date?: string;
   popularity?: number;
+  poster_path?: string | null;
 };
 
 export class TmdbClient {
@@ -123,6 +126,7 @@ export class TmdbClient {
         originalTitle: (kind === "tv" ? r.original_name : r.original_title) || null,
         year: Number.isNaN(y) ? null : y,
         popularity: r.popularity ?? 0,
+        posterPath: r.poster_path || null,
       };
     });
   }

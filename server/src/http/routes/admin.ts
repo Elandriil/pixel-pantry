@@ -204,9 +204,14 @@ export function adminRoutes(deps: Deps): Hono<Env> {
   });
 
   // Low-confidence matches have a tmdb_id but are listed too, so they can be confirmed or corrected.
-  const review = (r: { tmdb_id: number | null; title: string; match_error: string | null }) => {
+  const review = (r: { tmdb_id: number | null; title: string; match_error: string | null; poster_path: string | null }) => {
     const lowConfidence = r.tmdb_id !== null && (r.match_error ?? "").startsWith(LOW_CONFIDENCE);
-    return { lowConfidence, tmdbId: lowConfidence ? r.tmdb_id : null, matchedTitle: lowConfidence ? r.title : null };
+    return {
+      lowConfidence,
+      tmdbId: lowConfidence ? r.tmdb_id : null,
+      matchedTitle: lowConfidence ? r.title : null,
+      posterPath: lowConfidence ? r.poster_path : null,
+    };
   };
   r.get("/admin/api/unmatched", (c) =>
     c.json({

@@ -26,14 +26,14 @@ test("searchTv requests the right URL and normalises results", async () => {
   expect(urls).toEqual([
     "https://api.themoviedb.org/3/search/tv?query=Severance&first_air_date_year=2022&api_key=KEY",
   ]);
-  expect(r).toEqual([{ id: 1, title: "Severance", originalTitle: "Severance", year: 2022, popularity: 50 }]);
+  expect(r).toEqual([{ id: 1, title: "Severance", originalTitle: "Severance", year: 2022, popularity: 50, posterPath: null }]);
 });
 
 test("searchMovie omits year when null and normalises missing fields", async () => {
   const { urls, client } = setup({ results: [{ id: 2, title: "Heat", release_date: "" }] });
   const r = await client.searchMovie("Heat", null);
   expect(urls[0]).toBe("https://api.themoviedb.org/3/search/movie?query=Heat&api_key=KEY");
-  expect(r).toEqual([{ id: 2, title: "Heat", originalTitle: null, year: null, popularity: 0 }]);
+  expect(r).toEqual([{ id: 2, title: "Heat", originalTitle: null, year: null, popularity: 0, posterPath: null }]);
 });
 
 test("movie search keeps original_title", async () => {
@@ -123,4 +123,17 @@ test("TV details and seasons are cached for 12 h, searches and movies for the co
   await client.searchTv("x");
   const H = 60 * 60 * 1000;
   expect(ages).toEqual([["/3/tv/1", 12 * H], ["/3/tv/1/season/2", 12 * H], ["/3/movie/3", 168 * H], ["/3/search/tv?query=x", 168 * H]]);
+});
+
+test("search results carry the poster path, null when TMDB has none", async () => {
+  const tv = setup({
+    results: [
+      { id: 1, name: "Severance", first_air_date: "2022-02-18", poster_path: "/abc.jpg" },
+      { id: 2, name: "Severed", first_air_date: "2019-01-01" },
+      { id: 3, name: "Severing", poster_path: "" },
+    ],
+  });
+  expect((await tv.client.searchTv("Sever")).map((r) => r.posterPath)).toEqual(["/abc.jpg", null, null]);
+  const movie = setup({ results: [{ id: 4, title: "Heat", poster_path: "/heat.jpg" }, { id: 5, title: "Heat 2", poster_path: null }] });
+  expect((await movie.client.searchMovie("Heat")).map((r) => r.posterPath)).toEqual(["/heat.jpg", null]);
 });

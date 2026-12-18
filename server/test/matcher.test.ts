@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { pickMatch } from "../src/metadata/matcher";
 
 const r = (id: number, title: string, year: number | null, popularity: number, originalTitle: string | null = null) => ({
-  id, title, originalTitle, year, popularity,
+  id, title, originalTitle, year, popularity, posterPath: null,
 });
 
 test("exact title + year beats popular partial", () => {
