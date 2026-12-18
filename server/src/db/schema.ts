@@ -98,7 +98,10 @@ CREATE TABLE tmdb_cache (key TEXT PRIMARY KEY, json TEXT, fetched_at INT);
 /** The audio language picked for a show (ISO 639-1 where known), see `playback/audio.ts`. */
 const V2 = "ALTER TABLE shows ADD COLUMN audio_language TEXT;";
 
-const MIGRATIONS: string[] = [V1, V2];
+/** The subtitle pick of a show (JSON), see `playback/subtitle.ts`. */
+const V3 = "ALTER TABLE shows ADD COLUMN subtitle_pick TEXT;";
+
+const MIGRATIONS: string[] = [V1, V2, V3];
 
 export function migrate(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

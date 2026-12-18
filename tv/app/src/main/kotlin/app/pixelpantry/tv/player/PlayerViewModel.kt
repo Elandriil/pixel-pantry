@@ -494,7 +494,7 @@ class PlayerViewModel(
         audioOverridden = true
         pendingAudio = id
         applyPendingTracks()
-        persistChoice()
+        persistChoice(audio = true)
     }
 
     /**
@@ -563,17 +563,21 @@ class PlayerViewModel(
     }
 
     /**
-     * Saves both choices for the current item; a failure only toasts (the choice still applies now). Saves run
-     * one after another, so quick picks reach the server in order and the last one is what it keeps.
+     * Saves the choice that was just picked for the current item: the subtitle, or with [audio] the audio track.
+     * Only that one is sent: the server takes a subtitle pick on an episode for its whole show (and an audio
+     * pick for the show's language), so a choice that merely happens to play must not look like a pick. A
+     * failure only toasts (the choice still applies now). Saves run one after another, so quick picks reach the
+     * server in order and the last one is what it keeps.
      */
-    private fun persistChoice() {
+    private fun persistChoice(audio: Boolean = false) {
         val s = _state.value as? UiState.Playing ?: return
         val itemId = currentItemId
         val previous = persistJob
         persistJob = viewModelScope.launch {
             previous?.join()
             try {
-                api.setTracks(itemId, subtitle = s.subtitleChoice, audio = s.audioChoice)
+                if (audio) api.setTracks(itemId, subtitle = null, audio = s.audioChoice)
+                else api.setTracks(itemId, subtitle = s.subtitleChoice, audio = null)
             } catch (e: ApiException) {
                 toaster.show(strings.saveChoiceFailed(e.message.orEmpty()))
             }

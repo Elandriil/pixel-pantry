@@ -15,7 +15,7 @@ test("migrate run twice is a no-op", () => {
   db.run("INSERT INTO settings(key, value) VALUES ('k', 'v')");
   migrate(db);
   expect(db.query("SELECT value FROM settings WHERE key='k'").get()).toEqual({ value: "v" });
-  expect(db.query("SELECT COUNT(*) AS n FROM schema_version").get()).toEqual({ n: 2 });
+  expect(db.query("SELECT COUNT(*) AS n FROM schema_version").get()).toEqual({ n: 3 });
 });
 
 test("foreign keys are enforced", () => {
@@ -26,8 +26,19 @@ test("foreign keys are enforced", () => {
 test("a version 1 database gains the shows.audio_language column and keeps its rows", () => {
   const db = openDb(":memory:");
   db.run("ALTER TABLE shows DROP COLUMN audio_language");
+  db.run("ALTER TABLE shows DROP COLUMN subtitle_pick");
   db.run("DELETE FROM schema_version WHERE version > 1");
   db.run("INSERT INTO shows(id, category, parsed_key, title) VALUES (1, 'tv', 'tv:lost', 'Lost')");
   migrate(db);
   expect(db.query("SELECT title, audio_language FROM shows WHERE id = 1").get()).toEqual({ title: "Lost", audio_language: null });
+});
+
+test("a version 2 database gains the shows.subtitle_pick column and keeps its rows", () => {
+  const db = openDb(":memory:");
+  db.run("ALTER TABLE shows DROP COLUMN subtitle_pick");
+  db.run("DELETE FROM schema_version WHERE version > 2");
+  db.run("INSERT INTO shows(id, category, parsed_key, title, audio_language) VALUES (1, 'tv', 'tv:lost', 'Lost', 'ja')");
+  migrate(db);
+  expect(db.query("SELECT title, audio_language, subtitle_pick FROM shows WHERE id = 1").get())
+    .toEqual({ title: "Lost", audio_language: "ja", subtitle_pick: null });
 });

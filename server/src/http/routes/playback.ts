@@ -5,12 +5,13 @@ import type { FileRow } from "../../library/repo";
 import { pickedLanguage } from "../../playback/audio";
 import { listHistory, stats } from "../../playback/history";
 import { reportProgress, setSeasonWatched, setShowWatched, setTrackChoice, setWatched } from "../../playback/progress";
+import { pickOf } from "../../playback/subtitle";
 import { listSidecars } from "../../subtitles/sidecar";
 import type { DeleteResponse, HistoryResponse, ProgressResponse, Settings } from "../../types";
 import { jsonBody } from "../body";
 import type { Deps } from "../deps";
 import { HttpError } from "../errors";
-import { audioOf, liveFiles, liveItem, liveShow, parseId, parseJson, toItemSummary } from "./catalog";
+import { audioOf, liveFiles, liveItem, liveShow, parseId, parseJson, subtitleTracks, toItemSummary } from "./catalog";
 
 const SETTINGS_KEY = "client";
 const DEFAULT_SETTINGS: Settings = { skipBackSeconds: 10, skipForwardSeconds: 10, autoplayNext: true };
@@ -140,6 +141,13 @@ export function playbackRoutes(deps: Deps): Hono {
       const audio = audioOf(deps, item, liveFiles(deps.repo.filesForItem(item.id))[0]);
       const language = pickedLanguage(audio.tracks, audio.choice, b.audio);
       if (language !== null) deps.repo.setShowAudioLanguage(item.show_id, language);
+    }
+    // A subtitle pick on an episode (a track, or off) is the show's pick from then on. Only a save of the
+    // subtitle alone is one: a client that sends both choices together does not say which of them was picked.
+    if (typeof b.subtitle === "string" && b.audio === undefined && item.show_id !== null) {
+      const file = liveFiles(deps.repo.filesForItem(item.id))[0];
+      const pick = pickOf(file ? await subtitleTracks(deps, item.id, file) : [], b.subtitle);
+      if (pick !== null) deps.repo.setShowSubtitlePick(item.show_id, JSON.stringify(pick));
     }
     setTrackChoice(deps.db, item.id, { subtitle: b.subtitle as string | null | undefined, audio: b.audio as string | null | undefined });
     return c.json({ ok: true });

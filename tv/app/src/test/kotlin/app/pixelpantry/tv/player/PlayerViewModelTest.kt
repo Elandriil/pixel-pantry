@@ -1134,7 +1134,8 @@ class PlayerViewModelTest {
         awaitRealTime { trackPosts.isNotEmpty() }
         val body = trackPosts.single()
         assertEquals(sidecarEn, body["subtitle"]!!.jsonPrimitive.content)
-        assertEquals("audio:1", body["audio"]!!.jsonPrimitive.content)
+        // Only what was picked is saved: a subtitle pick alone is what the server takes for the whole show.
+        assertEquals(setOf("subtitle"), body.keys)
     }
 
     @Test fun selectingASecondLoadedSidecarPreparesNothing() = playerTest {
@@ -1305,7 +1306,7 @@ class PlayerViewModelTest {
         assertEquals("audio:2", vm.current().audioChoice)
         awaitRealTime { trackPosts.isNotEmpty() }
         assertEquals("audio:2", trackPosts.single()["audio"]!!.jsonPrimitive.content)
-        assertEquals("embedded:3", trackPosts.single()["subtitle"]!!.jsonPrimitive.content)
+        assertEquals("the subtitle that happens to show is not saved along", setOf("audio"), trackPosts.single().keys)
     }
 
     @Test fun withoutAStoredAudioChoiceThePlayersSelectionStands() = playerTest {

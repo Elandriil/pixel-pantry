@@ -7,6 +7,7 @@ import type { FileRow, ItemRow, ShowRow } from "../../library/repo";
 import { imageUrl } from "../../metadata/images";
 import { audioChoiceFor } from "../../playback/audio";
 import { continueWatching, getPlayback } from "../../playback/progress";
+import { parsePick, subtitleChoiceFor } from "../../playback/subtitle";
 import { listSidecars, type SidecarTrack } from "../../subtitles/sidecar";
 import type {
   Card, Category, CategoryPage, InfoResponse, ItemDetail, ItemSummary, Row, SearchResponse, SeasonDetail, ShowDetail,
@@ -269,7 +270,8 @@ async function itemDetail(deps: Deps, item: ItemRow): Promise<ItemDetail> {
     subtitles,
     next,
     prev,
-    subtitleChoice: p?.subtitle_choice ?? null,
+    // Its stored one, or for an episode of a show with a subtitle pick the matching track (`playback/subtitle.ts`).
+    subtitleChoice: subtitleChoiceFor(subtitles, p?.subtitle_choice ?? null, show ? parsePick(show.subtitle_pick) : null),
     audioChoice: audio.choice,
   };
 }

@@ -316,3 +316,92 @@ test("a movie's audio pick touches no other item", async () => {
   await request(app, `/api/items/${a}/tracks`, post({ audio: "audio:2" }));
   expect((await request(app, `/api/items/${b}`)).json.audioChoice).toBeNull();
 });
+
+// --- a show's subtitle pick ---
+
+type SubSpec = [index: number, language: string | null, title?: string];
+
+/** Gives the item's file these embedded subtitle tracks. */
+function setSubtitles(deps: ReturnType<typeof setup>["deps"], itemId: number, tracks: SubSpec[]): void {
+  const file = deps.repo.filesForItem(itemId)[0]!;
+  deps.repo.setFileProbe(file.id, {
+    duration: 1200,
+    audio: [{ index: 1, codec: "aac", language: "eng", title: null, channels: 2, default: true, forced: false }],
+    subtitles: tracks.map(([index, language, title]) => ({
+      index, codec: "subrip", language, title: title ?? null, default: false, forced: false,
+    })),
+  }, null);
+}
+
+/** A show whose episodes all carry an Estonian and an English subtitle track. */
+function subtitledShow(deps: ReturnType<typeof setup>["deps"], episodes = 3) {
+  const s = seedShow(deps.repo, { title: "Severance", category: "tv", seasons: [Array.from({ length: episodes }, (_, i) => i + 1)] });
+  const eps = s.itemIds[0]!;
+  for (const id of eps) setSubtitles(deps, id, [[2, "est"], [3, "eng"]]);
+  return eps;
+}
+
+const subtitleChoice = async (app: ReturnType<typeof setup>["app"], id: number) =>
+  (await request(app, `/api/items/${id}`)).json.subtitleChoice;
+
+test("a subtitle pick on one episode makes the show's other episodes start with that language", async () => {
+  const { deps, app } = setup();
+  const [ep1, ep2, ep3] = subtitledShow(deps) as [number, number, number];
+  // Another release: the tracks the other way round and tagged with two-letter codes.
+  setSubtitles(deps, ep2, [[2, "en"], [3, "et"]]);
+  expect(await subtitleChoice(app, ep2)).toBeNull();
+
+  await request(app, `/api/items/${ep1}/tracks`, post({ subtitle: "embedded:2" }));
+
+  expect(await subtitleChoice(app, ep1)).toBe("embedded:2");
+  expect(await subtitleChoice(app, ep2)).toBe("embedded:3");
+  expect(await subtitleChoice(app, ep3)).toBe("embedded:2");
+});
+
+test("turning subtitles off on one episode turns them off for the show, until a track is picked again", async () => {
+  const { deps, app } = setup();
+  const [ep1, ep2, ep3] = subtitledShow(deps) as [number, number, number];
+  await request(app, `/api/items/${ep1}/tracks`, post({ subtitle: "embedded:3" }));
+  await request(app, `/api/items/${ep2}/tracks`, post({ subtitle: "off" }));
+  expect(await subtitleChoice(app, ep1)).toBe("off");
+  expect(await subtitleChoice(app, ep3)).toBe("off");
+
+  await request(app, `/api/items/${ep3}/tracks`, post({ subtitle: "embedded:3" }));
+  expect(await subtitleChoice(app, ep1)).toBe("embedded:3");
+  expect(await subtitleChoice(app, ep2)).toBe("embedded:3");
+});
+
+test("a picked subtitle file carries over to the next episode's file of that language", async () => {
+  const { deps, app } = setup();
+  const [ep1, ep2] = subtitledShow(deps, 2) as [number, number];
+  for (const name of ["S1E1.et.srt", "S1E2.et.srt"]) touch(join(deps.mediaRoot, "tv/Severance", name), 16);
+  await request(app, `/api/items/${ep1}/tracks`, post({ subtitle: "sidecar:S1E1.et.srt" }));
+  expect(await subtitleChoice(app, ep2)).toBe("sidecar:S1E2.et.srt");
+});
+
+test("an episode without the picked language keeps its own choice", async () => {
+  const { deps, app } = setup();
+  const [ep1, ep2] = subtitledShow(deps, 2) as [number, number];
+  setSubtitles(deps, ep2, [[2, "fin"]]);
+  await request(app, `/api/items/${ep1}/tracks`, post({ subtitle: "embedded:3" }));
+  expect(await subtitleChoice(app, ep2)).toBeNull();
+});
+
+test("a save that carries both choices, or names no track, sets no pick for the show", async () => {
+  const { deps, app } = setup();
+  const [ep1, ep2] = subtitledShow(deps, 2) as [number, number];
+  // An older TV app sends both choices on every save and does not say which one was picked.
+  await request(app, `/api/items/${ep1}/tracks`, post({ subtitle: "embedded:2", audio: "audio:1" }));
+  await request(app, `/api/items/${ep1}/tracks`, post({ subtitle: "embedded:9" }));
+  expect(await subtitleChoice(app, ep2)).toBeNull();
+});
+
+test("a movie's subtitle pick touches no other item", async () => {
+  const { deps, app } = setup();
+  const a = seedMovie(deps.repo, "Akira");
+  const b = seedMovie(deps.repo, "Paprika");
+  for (const id of [a, b]) setSubtitles(deps, id, [[2, "est"], [3, "eng"]]);
+  await request(app, `/api/items/${a}/tracks`, post({ subtitle: "embedded:2" }));
+  expect(await subtitleChoice(app, a)).toBe("embedded:2");
+  expect(await subtitleChoice(app, b)).toBeNull();
+});
