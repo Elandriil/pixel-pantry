@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Logger } from "../src/log";
-import { backendFor, KEEP_AWAKE_WINDOW_MS, KeepAwake, windowsBackend } from "../src/keepAwake";
+import { backendFor, checkedReset, KEEP_AWAKE_WINDOW_MS, KeepAwake, windowsBackend } from "../src/keepAwake";
 import { tmpDir } from "./helpers";
 
 function rig(enabled = true) {
@@ -130,4 +130,17 @@ test("backendFor: Windows gets a backend only when kernel32 can be opened", () =
   // This test runs on a Mac or Linux box: kernel32.dll is not there.
   expect(backendFor("win32", 1, log)).toBeNull();
   expect(warnings()).toBe(1);
+});
+
+test("checkedReset: a 0 return is a failure, anything else is fine", () => {
+  expect(() => checkedReset(() => 0)()).toThrow("SetThreadExecutionState");
+  expect(() => checkedReset(() => 0x80000000)()).not.toThrow();
+});
+
+test("a call that always returns 0 is reported once through windowsBackend", () => {
+  const { b, tick, errors } = windowsRig(checkedReset(() => 0));
+  expect(() => b.hold()).not.toThrow();
+  expect(() => { tick(); tick(); tick(); }).not.toThrow();
+  expect(errors.length).toBe(1);
+  expect((errors[0] as Error).message).toContain("SetThreadExecutionState");
 });

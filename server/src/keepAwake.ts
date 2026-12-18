@@ -151,12 +151,19 @@ export function windowsBackend(reset: () => void, opts: {
   };
 }
 
+/** SetThreadExecutionState returns the previous state, and 0 means it failed: that becomes a throw. */
+export function checkedReset(call: () => number): () => void {
+  return () => {
+    if (call() === 0) throw new Error("SetThreadExecutionState returned 0");
+  };
+}
+
 /** `SetThreadExecutionState(ES_SYSTEM_REQUIRED)` in kernel32.dll through bun:ffi; null when it cannot be opened. */
 export function kernel32Reset(): (() => void) | null {
   if (process.platform !== "win32") return null;
   try {
     const lib = dlopen("kernel32.dll", { SetThreadExecutionState: { args: [FFIType.u32], returns: FFIType.u32 } });
-    return () => { lib.symbols.SetThreadExecutionState(ES_SYSTEM_REQUIRED); };
+    return checkedReset(() => lib.symbols.SetThreadExecutionState(ES_SYSTEM_REQUIRED));
   } catch {
     return null;
   }
