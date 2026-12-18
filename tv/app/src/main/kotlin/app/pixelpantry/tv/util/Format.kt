@@ -27,6 +27,12 @@ fun formatEndsAt(remainingSec: Double, now: LocalTime): String {
     return "Ends at ${end.format(clockFormatter)}"
 }
 
+/** The time of day on a 24 h clock: `"21:07"`. */
+fun formatTimeOfDay(now: LocalTime): String = now.format(clockFormatter)
+
+/** How long until the minute shown for [now] changes: 1..60 000 ms. */
+fun millisToNextMinute(now: LocalTime): Long = 60_000L - (now.second * 1000L + now.nano / 1_000_000)
+
 /** Episode tag: `"S2 · E4"`, `"S3 · E1–2"`; empty for movies. */
 fun formatEpisodeTag(season: Int?, episode: Int?, episodeEnd: Int?): String {
     if (season == null) return ""

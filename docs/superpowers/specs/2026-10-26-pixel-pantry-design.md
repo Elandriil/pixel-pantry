@@ -284,7 +284,9 @@ JSON over HTTP. Rough resource list; the builder designs the details:
 - Controls overlay appears on any key press and hides after ~4 s: title line
   (show · SxEy · episode name), "Ends at HH:MM", seek bar with elapsed and
   remaining, buttons Prev / Pause / Next episode, and on the right Audio,
-  Subtitles, Sub delay.
+  Subtitles, Sub delay (its value between a − and a + button).
+- While playback is paused the time of day (HH:MM) shows in the top-right
+  corner, with the controls up or hidden; "Ends at" keeps counting from it.
 - Remote mapping:
   - OK / Play-Pause: toggle pause, show controls.
   - LEFT / RIGHT: skip back / forward. Default 10 s each; two independent
@@ -299,8 +301,8 @@ JSON over HTTP. Rough resource list; the builder designs the details:
 - Subtitles menu: embedded tracks, sidecar files, Off, then "Search
   online…". Search results appear in the same menu; choosing one downloads
   and applies it without stopping playback. Switching again is the same path.
-- Sub delay: adjust in ±0.5 s steps (builder may choose finer steps);
-  shown on the button; resets per item. **My call:** delay applies to
+- Sub delay: OK on its − / + buttons adjusts it in 0.5 s steps (builder may
+  choose finer steps); shown between them; resets per item. **My call:** delay applies to
   sidecar and downloaded subtitle files only (the server or app re-serves the
   file with shifted timestamps). Embedded tracks ship with the video and are
   in sync by definition, so they get no delay control; this avoids custom

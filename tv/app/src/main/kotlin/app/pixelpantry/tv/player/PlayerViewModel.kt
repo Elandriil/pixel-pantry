@@ -498,8 +498,8 @@ class PlayerViewModel(
     }
 
     /**
-     * Sub delay ±: re-times the chosen sidecar by [deltaMs] (the server shifts the file, `?shift=`); a no-op with
-     * a toast for embedded tracks or none (also for [deltaMs] 0, OK on the button). The label follows each press
+     * Sub delay − / +: re-times the chosen sidecar by [deltaMs] (the server shifts the file, `?shift=`); a no-op
+     * with a toast for embedded tracks or none. The label follows each press
      * at once; the item re-prepares [SUB_DELAY_DEBOUNCE_MS] after the last one, so quick presses re-prepare
      * once. Resets with every item.
      */

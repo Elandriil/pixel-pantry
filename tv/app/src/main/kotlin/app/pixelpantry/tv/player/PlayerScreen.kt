@@ -213,6 +213,8 @@ private fun Playback(
     val overlayTopPx = with(LocalDensity.current) { OVERLAY_FADE_TOP.roundToPx() }
     val subtitleInsetPx = if (state.overlayVisible) (overlayHeightPx - overlayTopPx).coerceAtLeast(0) else 0
 
+    val now by rememberTimeOfDay()
+
     Box(Modifier.fillMaxSize()) {
         VideoSurface(exoPlayer, subtitleInsetPx)
         if (state.buffering && !state.paused) {
@@ -220,7 +222,7 @@ private fun Playback(
         }
         if (state.overlayVisible) {
             PlayerOverlay(
-                state, onAction, pauseFocus, seekBarFocus,
+                state, now, onAction, pauseFocus, seekBarFocus,
                 onButtonsFocusChanged = { focus.onButton = it },
                 audioFocus = audioFocus,
                 subtitlesFocus = subtitlesFocus,
@@ -232,6 +234,10 @@ private fun Playback(
         val upNext = state.detail.next
         if (state.countdownSeconds != null && upNext != null) {
             AutoplayBanner(upNext, state.countdownSeconds, Modifier.align(Alignment.TopEnd))
+        } else if (state.paused && state.menu == null) {
+            // The corner of the banner and of the menus' panel, which win; the player's toasts have the top-left
+            // one (NavGraph).
+            PausedClock(now, Modifier.align(Alignment.TopEnd))
         }
         when (state.menu) {
             PlayerViewModel.PlayerMenu.Subtitles -> SubtitleMenu(

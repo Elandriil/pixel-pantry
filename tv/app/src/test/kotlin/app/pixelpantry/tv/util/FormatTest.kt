@@ -27,6 +27,19 @@ class FormatTest {
     }
 
     @Test
+    fun formatTimeOfDay() {
+        assertEquals("21:07", formatTimeOfDay(LocalTime.of(21, 7, 59)))
+        assertEquals("00:00", formatTimeOfDay(LocalTime.MIDNIGHT))
+    }
+
+    @Test
+    fun millisToNextMinute() {
+        assertEquals(60_000L, millisToNextMinute(LocalTime.of(21, 7)))
+        assertEquals(15_500L, millisToNextMinute(LocalTime.of(21, 7, 44, 500_000_000)))
+        assertEquals("the last moment of the day", 1L, millisToNextMinute(LocalTime.of(23, 59, 59, 999_000_000)))
+    }
+
+    @Test
     fun formatEpisodeTag() {
         assertEquals("S2 · E4", formatEpisodeTag(season = 2, episode = 4, episodeEnd = null))
         assertEquals("S3 · E1–2", formatEpisodeTag(season = 3, episode = 1, episodeEnd = 2))

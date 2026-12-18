@@ -6,6 +6,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,11 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,8 +45,11 @@ import app.pixelpantry.tv.player.PlayerViewModel.UiState
 import app.pixelpantry.tv.ui.show.buttonTag
 import app.pixelpantry.tv.util.formatClock
 import app.pixelpantry.tv.util.formatEndsAt
+import app.pixelpantry.tv.util.formatTimeOfDay
+import app.pixelpantry.tv.util.millisToNextMinute
 import java.time.LocalTime
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** What the overlay asks the player to do. */
 sealed interface OverlayAction {
@@ -56,8 +58,37 @@ sealed interface OverlayAction {
     data object Next : OverlayAction
     data object Audio : OverlayAction
     data object Subtitles : OverlayAction
-    /** LEFT/RIGHT on the Sub delay button: ∓0.5 s; OK on it: 0. */
+    /** The Sub delay − / + buttons: ∓0.5 s. */
     data class SubDelay(val deltaMs: Int) : OverlayAction
+}
+
+/**
+ * The time of day, following the minute while it is composed. The player's state does not change while playback
+ * is paused, so anything that shows a wall-clock time reads this instead of asking the clock when it is drawn.
+ */
+@Composable
+fun rememberTimeOfDay(): State<LocalTime> = produceState(LocalTime.now()) {
+    while (true) {
+        val now = LocalTime.now()
+        value = now
+        delay(millisToNextMinute(now))
+    }
+}
+
+/**
+ * The time of day (`21:07`), shown in the top-right corner while playback is paused, with the overlay up or
+ * hidden. No panel behind it: a shadow keeps it readable on a bright frame.
+ */
+@Composable
+fun PausedClock(now: LocalTime, modifier: Modifier = Modifier) {
+    Text(
+        formatTimeOfDay(now),
+        style = MaterialTheme.typography.displaySmall.copy(
+            shadow = Shadow(Color.Black.copy(alpha = 0.8f), Offset(0f, 2f), blurRadius = 12f),
+        ),
+        color = Color.White,
+        modifier = modifier.padding(horizontal = 48.dp, vertical = 32.dp),
+    )
 }
 
 /**
@@ -71,6 +102,8 @@ sealed interface OverlayAction {
 @Composable
 fun PlayerOverlay(
     state: UiState.Playing,
+    /** The time of day "Ends at" counts from ([rememberTimeOfDay]): it moves on while playback is paused. */
+    now: LocalTime,
     onAction: (OverlayAction) -> Unit,
     pauseFocus: FocusRequester,
     seekBarFocus: FocusRequester,
@@ -101,7 +134,7 @@ fun PlayerOverlay(
                 )
                 if (state.durationMs != null) {
                     Text(
-                        formatEndsAt(remainingSec, LocalTime.now()),
+                        formatEndsAt(remainingSec, now),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White.copy(alpha = 0.8f),
                     )
@@ -154,27 +187,27 @@ fun PlayerOverlay(
                     modifier = Modifier.focusRequester(subtitlesFocus),
                     interactive = interactive,
                 ) { onAction(OverlayAction.Subtitles) }
-                // With a subtitle file chosen, LEFT/RIGHT on this button change the delay (the player's key
-                // mapping passes them through to it); otherwise they move focus as usual. OK explains when the
-                // delay does not apply.
-                val delayable = SubtitlePlan.isSidecar(state.subtitleChoice)
-                OverlayButton(
-                    stringResource(R.string.player_sub_delay, formatSubDelay(state.subDelayMs)),
-                    modifier = Modifier.onPreviewKeyEvent { e ->
-                        if (!delayable) return@onPreviewKeyEvent false
-                        val delta = when (e.key) {
-                            Key.DirectionLeft -> -SUB_DELAY_STEP_MS
-                            Key.DirectionRight -> SUB_DELAY_STEP_MS
-                            else -> return@onPreviewKeyEvent false
-                        }
-                        // One step per press (a held key does not repeat); the view model debounces re-prepares.
-                        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
-                            onAction(OverlayAction.SubDelay(delta))
-                        }
-                        true
-                    },
-                    interactive = interactive,
-                ) { onAction(OverlayAction.SubDelay(0)) }
+                // The sub delay: its value between a − and a + button, OK on one is one step (the view model
+                // debounces the re-prepares and explains when the delay does not apply). LEFT/RIGHT move focus
+                // here as on every other button.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OverlayButton(
+                        stringResource(R.string.player_sub_delay_earlier),
+                        interactive = interactive,
+                        contentPadding = STEP_BUTTON_PADDING,
+                    ) { onAction(OverlayAction.SubDelay(-SUB_DELAY_STEP_MS)) }
+                    Text(
+                        stringResource(R.string.player_sub_delay, formatSubDelay(state.subDelayMs)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                    OverlayButton(
+                        stringResource(R.string.player_sub_delay_later),
+                        interactive = interactive,
+                        contentPadding = STEP_BUTTON_PADDING,
+                    ) { onAction(OverlayAction.SubDelay(SUB_DELAY_STEP_MS)) }
+                }
             }
         }
     }
@@ -220,6 +253,9 @@ internal fun formatSubDelay(ms: Int): String =
 
 private const val SUB_DELAY_STEP_MS = 500
 
+/** The − / + buttons carry one sign each: narrower sides than a labelled button. */
+private val STEP_BUTTON_PADDING = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+
 /** A disabled button cannot take focus, so D-pad moves skip over it; nor can any while a menu is open. */
 @Composable
 private fun OverlayButton(
@@ -227,13 +263,14 @@ private fun OverlayButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     interactive: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.ButtonWithIconContentPadding,
     onClick: () -> Unit,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.focusProperties { canFocus = enabled && interactive },
-        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+        contentPadding = contentPadding,
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
