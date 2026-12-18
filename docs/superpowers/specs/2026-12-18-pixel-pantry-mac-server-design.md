@@ -213,7 +213,9 @@ candidates, neither verified by the author.
 - The app path is derived from `process.execPath`
   (`…/Pixel Pantry.app/Contents/MacOS/PixelPantry`). It is rewritten at every
   start, so the entry follows the app when it is moved, as on Windows.
-- No-op in development, when the executable is not inside a `.app`, and when
+- No-op in development, when `PANTRY_DATA_DIR` is set (a test instance must
+  not take over or remove the owner's login entry; added with the plan), when
+  the executable is not inside a `.app`, and when
   the path contains `/AppTranslocation/` (macOS runs a quarantined app from a
   temporary read-only copy; a login entry pointing there would be dead). The
   translocation case logs a warning that says to move the app to
