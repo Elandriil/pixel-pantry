@@ -27,6 +27,7 @@ import app.pixelpantry.tv.R
 /**
  * A centred yes/no question for destructive actions. Cancel has focus by default so a stray OK does nothing
  * harmful; BACK cancels. The press that opened the dialog does not act in it, see [MenuArmGate].
+ * [focusConfirm]: for a question that is not destructive (the update offer), the confirm button has focus.
  */
 @Composable
 fun ConfirmDialog(
@@ -35,8 +36,11 @@ fun ConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    cancelLabel: String = stringResource(R.string.dialog_cancel),
+    focusConfirm: Boolean = false,
 ) {
     val cancelFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
     val gate = remember { MenuArmGate() }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().menuArmGate(gate), contentAlignment = Alignment.Center) {
@@ -49,12 +53,12 @@ fun ConfirmDialog(
                     Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        FocusableButton(stringResource(R.string.dialog_cancel), onCancel, focusRequester = cancelFocus)
-                        FocusableButton(confirmLabel, onConfirm)
+                        FocusableButton(cancelLabel, onCancel, focusRequester = cancelFocus)
+                        FocusableButton(confirmLabel, onConfirm, focusRequester = confirmFocus)
                     }
                 }
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    LaunchedEffect(Unit) { runCatching { (if (focusConfirm) confirmFocus else cancelFocus).requestFocus() } }
 }

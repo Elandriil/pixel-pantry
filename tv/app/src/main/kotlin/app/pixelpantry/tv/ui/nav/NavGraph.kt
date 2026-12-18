@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -39,6 +42,10 @@ import app.pixelpantry.tv.ui.settings.SettingsScreen
 import app.pixelpantry.tv.ui.settings.SettingsViewModel
 import app.pixelpantry.tv.ui.show.ShowScreen
 import app.pixelpantry.tv.ui.show.ShowViewModel
+import app.pixelpantry.tv.ui.update.UpdateDialogs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 object Routes {
     /**
@@ -180,6 +187,8 @@ fun NavGraph(container: AppContainer) {
                     ConnectScreen(vm, onConnected = {
                         // A fresh Home on the new server: everything below (pages of the old one) goes.
                         nav.navigate(Routes.home("home")) { popUpTo(nav.graph.id) { inclusive = true } }
+                        // The check on resume ran before the server was found (or against the old one): ask this one.
+                        container.scope.launch { container.appUpdater.check() }
                     })
                 }
                 composable(Routes.HOME, arguments = listOf(navArgument("category") { type = NavType.StringType })) { backStack ->
@@ -208,7 +217,13 @@ fun NavGraph(container: AppContainer) {
                             container.toaster, container.settingsStrings, BuildConfig.VERSION_NAME,
                         ),
                     )
-                    Shell(SidebarEntry.SETTINGS) { SettingsScreen(vm, onPair = ::pairWith) }
+                    val updater = container.appUpdater
+                    val update by updater.available.collectAsStateWithLifecycle()
+                    // Opening Settings looks for an update (off the main thread: the check clears old downloads first).
+                    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { updater.check() } }
+                    Shell(SidebarEntry.SETTINGS) {
+                        SettingsScreen(vm, onPair = ::pairWith, updateTo = update?.versionName, onUpdate = updater::update)
+                    }
                 }
                 composable(Routes.SHOW, arguments = listOf(navArgument("id") { type = NavType.IntType })) {
                     DetailPage(it, showId = it.arguments?.getInt("id") ?: 0, movieItemId = null)
@@ -242,6 +257,7 @@ fun NavGraph(container: AppContainer) {
             // In the player the top-right corner belongs to the autoplay banner; toasts go top-left there.
             val route = nav.currentBackStackEntryAsState().value?.destination?.route
             ToastHost(container.toaster, alignment = if (route == Routes.PLAYER) Alignment.TopStart else Alignment.TopEnd)
+            UpdateDialogs(container.appUpdater, route)
         }
     }
 }

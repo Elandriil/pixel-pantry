@@ -179,6 +179,23 @@
     <string name="settings_connected">Connected to %1$s</string>
     <string name="settings_no_server">No server found</string>
     <string name="settings_save_failed">Could not save the setting: %1$s</string>
+    <string name="settings_update_to">Update to %1$s</string>
+
+    <!-- App update (from the server) -->
+    <string name="update_title">Update available</string>
+    <string name="update_versions">%1$s → %2$s</string>
+    <string name="update_update">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_permission_title">Allow Pixel Pantry to install updates</string>
+    <string name="update_permission_body">Android asks for this once. Turn it on for Pixel Pantry on the next screen, then press BACK to come back here.</string>
+    <string name="update_permission_open">Open settings</string>
+    <string name="update_permission_manual">This TV has no shortcut to that setting. Open Settings → Apps → Security &amp; restrictions → Unknown sources, turn it on for Pixel Pantry, then come back.</string>
+    <string name="update_downloading">Downloading… %1$d %%</string>
+    <string name="update_installing">Installing…</string>
+    <string name="update_failed_download">Update failed: could not download it (%1$s)</string>
+    <string name="update_failed_corrupt">Update failed: the download was incomplete. Try again.</string>
+    <string name="update_failed_install">Update failed: %1$s</string>
+    <string name="update_cancelled">Update cancelled</string>
 
     <!-- Generic -->
     <string name="loading">Loading…</string>

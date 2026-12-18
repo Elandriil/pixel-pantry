@@ -54,10 +54,11 @@ private val RowMaxWidth = 960.dp
 /**
  * Settings page content: one row per setting. Steppers change by [SettingsViewModel.STEP] seconds with
  * LEFT/RIGHT (UP/DOWN move between rows); OK on the autoplay row toggles it; the server row opens an inline
- * address field.
+ * address field. [updateTo]: the versionName the server offers, shown as a row under the app version that
+ * starts the update ([onUpdate]); null: no row.
  */
 @Composable
-fun SettingsScreen(vm: SettingsViewModel, onPair: (address: String) -> Unit) {
+fun SettingsScreen(vm: SettingsViewModel, onPair: (address: String) -> Unit, updateTo: String?, onUpdate: () -> Unit) {
     LaunchedEffect(vm) { vm.navEvents.collect { event -> if (event is SettingsViewModel.NavEvent.PairWith) onPair(event.address) } }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val serverAddress by vm.serverAddress.collectAsStateWithLifecycle()
@@ -133,6 +134,11 @@ fun SettingsScreen(vm: SettingsViewModel, onPair: (address: String) -> Unit) {
         }
         item {
             InfoRow(stringResource(R.string.settings_version), vm.version)
+        }
+        if (updateTo != null) {
+            item {
+                SettingSurface(onClick = onUpdate) { RowLabel(stringResource(R.string.settings_update_to, updateTo)) }
+            }
         }
     }
 

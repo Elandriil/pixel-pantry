@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
+import app.pixelpantry.tv.BuildConfig
 import app.pixelpantry.tv.R
 import app.pixelpantry.tv.api.ApiClient
 import app.pixelpantry.tv.api.BearerInterceptor
@@ -24,6 +25,9 @@ import app.pixelpantry.tv.ui.components.Toaster
 import app.pixelpantry.tv.ui.history.HistoryViewModel
 import app.pixelpantry.tv.ui.settings.SettingsViewModel
 import app.pixelpantry.tv.ui.show.ShowViewModel
+import app.pixelpantry.tv.update.AndroidApkInstaller
+import app.pixelpantry.tv.update.AppUpdater
+import app.pixelpantry.tv.update.Installed
 import coil.ImageLoader
 import coil.disk.DiskCache
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import java.io.File
 
 private val Application.pantryDataStore: DataStore<Preferences> by preferencesDataStore(name = "pantry")
 
@@ -69,6 +74,30 @@ class AppContainer(private val app: Application, private val dataStoreOverride: 
                 updated = app.getString(R.string.scan_done),
                 scanFailed = { app.getString(R.string.scan_failed, it) },
             ),
+        )
+    }
+
+    /** Android's installer; also the one [app.pixelpantry.tv.update.InstallStatusReceiver] reports to. */
+    val apkInstaller: AndroidApkInstaller by lazy { AndroidApkInstaller(app) }
+
+    /** One per process: the snooze and a running update flow live in it. */
+    val appUpdater: AppUpdater by lazy {
+        AppUpdater(
+            source = api,
+            installer = apkInstaller,
+            installed = Installed(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME),
+            dir = File(app.cacheDir, "update"),
+            clock = SystemClock::elapsedRealtime,
+            scope = scope,
+            toast = toaster::show,
+            strings = AppUpdater.Strings(
+                downloadFailed = { app.getString(R.string.update_failed_download, it) },
+                // `?: ""`: the JVM unit tests' Application has no resources (getString answers null there).
+                corrupt = app.getString(R.string.update_failed_corrupt) ?: "",
+                installFailed = { app.getString(R.string.update_failed_install, it) },
+                cancelled = app.getString(R.string.update_cancelled) ?: "",
+            ),
+            log = { message, error -> Log.w("PixelPantry", message, error) },
         )
     }
     val showStrings: ShowViewModel.Strings by lazy {
