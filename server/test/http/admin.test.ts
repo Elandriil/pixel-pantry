@@ -458,3 +458,30 @@ test("tmdb/check checks the given key, or the stored one for the mask, and saves
   const remote = await request(app, "/admin/api/tmdb/check", json("POST", { key: "x" }), { remoteAddr: "192.168.1.20" });
   expect(remote.status).toBe(403);
 });
+
+test("folders lists a folder for the browser and answers 400 with a readable reason", async () => {
+  const app = buildApp(makeDeps());
+  const root = tmpDir();
+  mkdirSync(join(root, "Movies"));
+  mkdirSync(join(root, "TV"));
+  const q = (path: string) => "/admin/api/folders?path=" + encodeURIComponent(path);
+
+  const ok = await request(app, q(root), undefined, LOCAL);
+  expect(ok.status).toBe(200);
+  expect(ok.json.path).toBe(root);
+  expect(ok.json.folders).toEqual([
+    { name: "Movies", path: join(root, "Movies") },
+    { name: "TV", path: join(root, "TV") },
+  ]);
+
+  const missing = await request(app, q(join(root, "nope")), undefined, LOCAL);
+  expect(missing.status).toBe(400);
+  expect(missing.json.error).toEndWith("can't be found");
+
+  const start = await request(app, "/admin/api/folders", undefined, LOCAL);
+  expect(start.status).toBe(200);
+  expect(start.json.path).toBeNull();
+  expect(start.json.folders.length).toBeGreaterThan(0);
+
+  expect((await request(app, q(root), undefined, { remoteAddr: "192.168.1.20" })).status).toBe(403);
+});

@@ -1,5 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { existsSync } from "node:fs";
+import { FolderError, listFolders } from "../../fs/folders";
 import { lanAddresses } from "../../net";
 import { isCategory, libraryConflict, newLibraryId, newPairing, type Config, type Library } from "../../config";
 import { LOW_CONFIDENCE } from "../../library/scanner";
@@ -280,6 +281,16 @@ export function adminRoutes(deps: Deps): Hono<Env> {
     }
     void scanner.scan();
     return c.json({ ok: true }, 202);
+  });
+
+  /** The folder browser: the sub-folders of `path`, or the starting places (drives, home) without one. Names only. */
+  r.get("/admin/api/folders", (c) => {
+    try {
+      return c.json(listFolders(c.req.query("path") || null));
+    } catch (err) {
+      if (err instanceof FolderError) throw new HttpError(400, err.message);
+      throw err;
+    }
   });
 
   // Mid-scan, scanner.scan() queues at most one rerun instead of starting a parallel scan.
