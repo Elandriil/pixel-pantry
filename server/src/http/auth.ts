@@ -63,6 +63,10 @@ export function apiGuard(deps: Deps): MiddlewareHandler {
     }
     const now = deps.now();
     deps.presence.seen(now);
+    // keeping the computer awake must never cost the TV its answer
+    try {
+      deps.keepAwake?.activity();
+    } catch {}
     // A TV that paired before `pairedAt` existed holds the token already: its first request records it.
     const cfg = deps.config();
     if (cfg.auth.pairedAt === null && now >= retryRecordingAt) {

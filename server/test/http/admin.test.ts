@@ -94,6 +94,7 @@ test("config GET masks secrets and PUT with masked values keeps the stored secre
     opensubtitles: { apiKey: MASK, username: "me", password: MASK },
     startWithWindows: true,
     setupDone: false,
+    keepAwake: true,
   });
 
   const scan = spyOn(deps.scanner, "scan").mockImplementation(() => idleStatus(deps.scanner));
@@ -538,4 +539,36 @@ test("saving the config does not undo a pairing that lands while the body is sti
   expect(res.status).toBe(200);
   expect(deps.config().port).toBe(9000);
   expect(deps.config().auth.pairedAt).toBe(5);
+});
+
+test("keepAwake is read, saved and validated through the admin config API; other saves keep it", async () => {
+  const deps = makeDeps();
+  spyOn(deps.scanner, "scan").mockImplementation(() => idleStatus(deps.scanner));
+  const app = buildApp(deps);
+  expect((await request(app, "/admin/api/config", undefined, LOCAL)).json.keepAwake).toBe(true);
+  expect((await request(app, "/admin/api/config", json("PUT", { keepAwake: false }), LOCAL)).status).toBe(200);
+  expect(deps.config().keepAwake).toBe(false);
+  expect((await request(app, "/admin/api/config", undefined, LOCAL)).json.keepAwake).toBe(false);
+  expect((await request(app, "/admin/api/config", json("PUT", { port: 9001 }), LOCAL)).status).toBe(200);
+  expect(deps.config().keepAwake).toBe(false);
+  const bad = await request(app, "/admin/api/config", json("PUT", { keepAwake: "yes" }), LOCAL);
+  expect([bad.status, bad.json]).toEqual([400, { error: "keepAwake must be a boolean" }]);
+  expect(deps.config().keepAwake).toBe(false);
+});
+
+const fakeKeepAwake = (holding: boolean) => ({ activity() {}, streamOpened: () => () => {}, holding: () => holding });
+
+test("status says whether keep-awake exists on this platform", async () => {
+  const status = async (deps: ReturnType<typeof makeDeps>) =>
+    (await request(buildApp(deps), "/admin/api/status", undefined, LOCAL)).json;
+  expect((await status(makeDeps())).keepAwakeSupported).toBe(false);
+  expect((await status(makeDeps({ keepAwake: fakeKeepAwake(false) }))).keepAwakeSupported).toBe(true);
+});
+
+test("status says whether the computer is being held awake", async () => {
+  const status = async (deps: ReturnType<typeof makeDeps>) =>
+    (await request(buildApp(deps), "/admin/api/status", undefined, LOCAL)).json;
+  expect(await status(makeDeps({ keepAwake: fakeKeepAwake(true) }))).toMatchObject({ keepAwakeSupported: true, keepAwakeHolding: true });
+  expect(await status(makeDeps({ keepAwake: fakeKeepAwake(false) }))).toMatchObject({ keepAwakeSupported: true, keepAwakeHolding: false });
+  expect(await status(makeDeps())).toMatchObject({ keepAwakeSupported: false, keepAwakeHolding: false });
 });

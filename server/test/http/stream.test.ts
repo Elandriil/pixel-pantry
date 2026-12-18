@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { buildApp } from "../../src/http/app";
+import type { Deps } from "../../src/http/deps";
 import { ImageStore } from "../../src/metadata/images";
 import type { FetchFn } from "../../src/types";
 import { tmpDir } from "../helpers";
@@ -10,8 +11,8 @@ import { makeDeps, seedMovie, raw } from "./helpers";
 const SIZE = 10_000;
 const bytes = new Uint8Array(SIZE).map((_, i) => (i * 7 + 3) % 256);
 
-function setup(ext = "mkv", write = true) {
-  const deps = makeDeps();
+function setup(ext = "mkv", write: boolean | Uint8Array = true, overrides: Partial<Deps> = {}) {
+  const deps = makeDeps(overrides);
   const id = seedMovie(deps.repo, "Clip");
   if (ext !== "mkv") {
     deps.db.query("UPDATE files SET rel_path = ? WHERE item_id = ?").run(`movies/Clip.${ext}`, id);
@@ -19,7 +20,7 @@ function setup(ext = "mkv", write = true) {
   if (write) {
     const path = join(deps.mediaRoot, `movies/Clip.${ext}`);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, bytes);
+    writeFileSync(path, write === true ? bytes : write);
   }
   return { deps, id, app: buildApp(deps) };
 }
@@ -137,6 +138,130 @@ describe("GET /api/items/:id/stream", () => {
     expect((await get(app, id)).status).toBe(404);
     expect((await get(app, 9999)).status).toBe(404);
     expect((await raw(app, "/api/items/abc/stream")).status).toBe(400);
+  });
+});
+
+/** A fake keep-awake tracker that counts every end call, and notes an end that came before its open. */
+function counting() {
+  let opened = 0;
+  let closed = 0;
+  let overrun = false;
+  return {
+    keepAwake: {
+      activity() {},
+      holding: () => opened > closed,
+      streamOpened: () => {
+        opened++;
+        return () => {
+          closed++;
+          if (closed > opened) overrun = true;
+        };
+      },
+    },
+    counts: () => ({ opened, closed, overrun }),
+  };
+}
+
+/** Waits (at most `ms`) for `cond`: a stream's `close` comes a few ticks after its last read. */
+async function until(cond: () => boolean, ms = 2000) {
+  const deadline = Date.now() + ms;
+  while (!cond() && Date.now() < deadline) await Bun.sleep(5);
+}
+
+/** Three 1 MB read chunks and a bit. */
+const BIG = new Uint8Array(3 * (1 << 20) + 123).map((_, i) => (i * 13 + 5) % 256);
+
+describe("stream responses and keep-awake", () => {
+  test("a stream that is read to the end is opened and closed once", async () => {
+    const { keepAwake, counts } = counting();
+    const { app, id } = setup("mkv", BIG, { keepAwake });
+    const res = await get(app, id);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(BIG);
+    await until(() => counts().closed > 0);
+    expect(counts()).toEqual({ opened: 1, closed: 1, overrun: false });
+  });
+
+  test("a stream the TV abandons is closed once", async () => {
+    const { keepAwake, counts } = counting();
+    const { app, id } = setup("mkv", BIG, { keepAwake });
+    const reader = (await get(app, id)).body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    expect(counts()).toEqual({ opened: 1, closed: 0, overrun: false });
+    await reader.cancel();
+    await until(() => counts().closed > 0);
+    expect(counts()).toEqual({ opened: 1, closed: 1, overrun: false });
+  });
+
+  test("a stream whose file disappears mid-way is closed once", async () => {
+    const { keepAwake, counts } = counting();
+    const { app, id, deps } = setup("mkv", BIG, { keepAwake });
+    const path = join(deps.mediaRoot, "movies/Clip.mkv");
+    const reader = (await get(app, id)).body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    truncateSync(path, 0);
+    try {
+      while (!(await reader.read()).done);
+    } catch {}
+    await until(() => counts().closed > 0);
+    expect(counts()).toEqual({ opened: 1, closed: 1, overrun: false });
+
+    // gone between the answer and the first read: the open fails, and that ends it too
+    writeFileSync(path, BIG);
+    const res = await get(app, id);
+    expect(res.status).toBe(200);
+    rmSync(path);
+    await expect(res.arrayBuffer()).rejects.toThrow();
+    await until(() => counts().closed > 1);
+    expect(counts()).toEqual({ opened: 2, closed: 2, overrun: false });
+  });
+
+  test("HEAD, an unsatisfiable range and a missing file open nothing", async () => {
+    const { keepAwake, counts } = counting();
+    const { app, id } = setup("mkv", true, { keepAwake });
+    expect((await get(app, id, undefined, "HEAD")).status).toBe(200);
+    expect((await get(app, id, "bytes=99999-")).status).toBe(416);
+    const missing = setup("mkv", false, { keepAwake });
+    expect((await get(missing.app, missing.id)).status).toBe(404);
+    const empty = setup("mkv", new Uint8Array(0), { keepAwake });
+    const none = await get(empty.app, empty.id);
+    expect([none.status, (await none.arrayBuffer()).byteLength]).toEqual([200, 0]);
+    expect(counts()).toEqual({ opened: 0, closed: 0, overrun: false });
+  });
+
+  test("a response that is never read opens nothing", async () => {
+    const { keepAwake, counts } = counting();
+    const { app, id } = setup("mkv", BIG, { keepAwake });
+    expect((await get(app, id, "bytes=0-")).status).toBe(206);
+    expect(counts()).toEqual({ opened: 0, closed: 0, overrun: false });
+  });
+
+  test("seeking: ten abandoned range requests each end their stream once", async () => {
+    const { keepAwake, counts } = counting();
+    const { app, id } = setup("mkv", BIG, { keepAwake });
+    for (let i = 0; i < 10; i++) {
+      const res = await get(app, id, `bytes=${i * 100_000}-`);
+      expect(res.status).toBe(206);
+      const reader = res.body!.getReader();
+      expect((await reader.read()).done).toBe(false);
+      await reader.cancel();
+    }
+    const last = await get(app, id, "bytes=1000000-");
+    expect(new Uint8Array(await last.arrayBuffer())).toEqual(BIG.slice(1_000_000));
+    await until(() => counts().closed >= 11);
+    expect(counts()).toEqual({ opened: 11, closed: 11, overrun: false });
+  });
+
+  test("a throwing keep-awake tracker does not break the stream", async () => {
+    const boom = () => {
+      throw new Error("tracker broke");
+    };
+    const opensThrow = setup("mkv", BIG, { keepAwake: { activity: boom, streamOpened: boom, holding: boom } });
+    expect(new Uint8Array(await (await get(opensThrow.app, opensThrow.id)).arrayBuffer())).toEqual(BIG);
+    const endsThrow = setup("mkv", BIG, { keepAwake: { activity: boom, streamOpened: () => boom, holding: boom } });
+    expect(new Uint8Array(await (await get(endsThrow.app, endsThrow.id)).arrayBuffer())).toEqual(BIG);
+    const reader = (await get(endsThrow.app, endsThrow.id)).body!.getReader();
+    await reader.read();
+    await reader.cancel();
   });
 });
 

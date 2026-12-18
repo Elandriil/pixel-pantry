@@ -416,6 +416,7 @@ defineView("home", {
     // Connect a TV
     const pin = pinBlock(state.status.pairingPin);
     const tvState = el("p", { class: "small" });
+    const awake = el("p", { class: "small muted", hidden: true, text: "Keeping this computer awake: the TV is using it" });
     const newCode = button(
       "Get a new code",
       async () => {
@@ -441,6 +442,7 @@ defineView("home", {
       el("p", { class: "muted", text: "Open Pixel Pantry on the TV and type this code. You only do it once." }),
       pin,
       tvState,
+      awake,
       el("p", { class: "small" }, [newCode]),
     ]);
 
@@ -503,6 +505,7 @@ defineView("home", {
         : s.tvLastSeenAt === null
           ? "A TV is connected."
           : "A TV is connected, last seen " + L.relativeTime(s.tvLastSeenAt, Date.now()) + ".";
+      awake.hidden = !(state.reachable && s.keepAwakeHolding);
 
       counts.replaceChildren(
         count(s.counts.tv, "TV show", "TV shows"),
@@ -541,27 +544,44 @@ const PROBLEM_ACTIONS = {
 
 defineView("settings", {
   render(container) {
+    /** A switch for one boolean of the config, saved as soon as it is flicked. Enabled once the config is loaded. */
+    const settingSwitch = (field) => {
+      const input = el("input", { type: "checkbox", disabled: true });
+      // while a change is being saved the switch stays enabled (disabling it would drop the keyboard's place);
+      // a second flick in that moment is undone instead
+      let saving = false;
+      input.addEventListener("change", async () => {
+        if (saving) return void (input.checked = !input.checked);
+        saving = true;
+        try {
+          await api("config", { method: "PUT", body: { [field]: input.checked } });
+          toast("Saved");
+        } catch (err) {
+          input.checked = !input.checked;
+          toastError("Couldn't save that setting.", err);
+        }
+        saving = false;
+      });
+      return input;
+    };
+
     // start with the computer
-    const autostart = el("input", { type: "checkbox", disabled: true });
-    // while a change is being saved the switch stays enabled (disabling it would drop the keyboard's place);
-    // a second flick in that moment is undone instead
-    let saving = false;
-    autostart.addEventListener("change", async () => {
-      if (saving) return void (autostart.checked = !autostart.checked);
-      saving = true;
-      try {
-        await api("config", { method: "PUT", body: { startWithWindows: autostart.checked } });
-        toast("Saved");
-      } catch (err) {
-        autostart.checked = !autostart.checked;
-        toastError("Couldn't save that setting.", err);
-      }
-      saving = false;
-    });
+    const autostart = settingSwitch("startWithWindows");
     const startup = el("section", { class: "panel" }, [
       el("h2", { text: "Starting up" }),
       el("label", { class: "switch" }, [autostart, el("span", { text: L.autostartLabel(state.status.platform) })]),
       el("p", { class: "muted small", text: "Pixel Pantry starts by itself when this computer is turned on, so the TV always finds it." }),
+    ]);
+
+    // keep the computer awake: only where this platform has a way to
+    const keepAwake = settingSwitch("keepAwake");
+    const sleep = el("section", { class: "panel", hidden: !state.status.keepAwakeSupported }, [
+      el("h2", { text: "Sleep" }),
+      el("label", { class: "switch" }, [keepAwake, el("span", { text: "Keep this computer awake while the TV is in use" })]),
+      el("p", {
+        class: "muted small",
+        text: "So the TV doesn't lose Pixel Pantry halfway through an episode. Once the TV has been left alone for 15 minutes, this computer sleeps as usual.",
+      }),
     ]);
 
     // port
@@ -638,12 +658,14 @@ defineView("settings", {
       el("div", { class: "actions" }, [quit]),
     ]);
 
-    container.append(pageHead("Settings"), startup, network, stop);
+    container.append(pageHead("Settings"), startup, sleep, network, stop);
 
     api("config")
       .then((c) => {
         autostart.checked = c.startWithWindows;
         autostart.disabled = false;
+        keepAwake.checked = c.keepAwake;
+        keepAwake.disabled = false;
         port.value = c.port;
       })
       .catch((err) => toastError("Couldn't load the settings.", err));

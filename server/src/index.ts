@@ -4,6 +4,7 @@ import { advertise } from "./discovery";
 import { buildApp } from "./http/app";
 import { applyAutostart } from "./autostart";
 import type { Library } from "./config";
+import { backendFor, KeepAwake } from "./keepAwake";
 import { watchFolders } from "./library/watcher";
 import { Logger } from "./log";
 import { dataDir } from "./paths";
@@ -34,12 +35,22 @@ const sameFolders = (a: Library[], b: Library[]) =>
 const tvApp = await loadTvApp({ embedded: Bun.embeddedFiles, envPath: process.env.PANTRY_TV_APK, log });
 if (tvApp) log.info(`TV app in this build: ${tvApp.versionName}`);
 
+const awakeBackend = backendFor(process.platform, process.pid, log);
+log.info(awakeBackend ? "keep-awake: Windows idle timer reset" : "keep-awake: not available on this platform");
+// reads the setting through `deps` lazily, like quit: nothing is evaluated before the first TV request
+const keepAwake = awakeBackend
+  ? new KeepAwake({ backend: awakeBackend, enabled: () => deps.config().keepAwake })
+  : undefined;
+
 const deps = buildDeps({
   dataDir: dir,
   log,
   tvApp,
+  keepAwake,
   onConfigSaved: (prev, next) => {
     if (next.startWithWindows !== prev.startWithWindows) void applyAutostart(next.startWithWindows, log);
+    // the switch takes effect at once: turned off, a hold is released now
+    if (next.keepAwake !== prev.keepAwake) keepAwake?.refresh();
     if (sameFolders(prev.libraries, next.libraries)) return;
     const old = watcher;
     watcher = null;
@@ -81,6 +92,8 @@ let quitting = false;
 async function quit(): Promise<void> {
   if (quitting) return;
   quitting = true;
+  // first: whatever happens below, the computer may sleep again
+  keepAwake?.stop();
   log.info("shutting down");
   try {
     await Promise.race([watcher?.close().catch(() => {}), Bun.sleep(1000)]);

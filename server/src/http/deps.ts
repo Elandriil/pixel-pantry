@@ -26,4 +26,15 @@ export interface Deps {
   quit: () => void;
   /** The TV app this build carries, if any. */
   tvApp?: TvApp | null;
+  /** Holds the computer awake while the TV uses the server; absent where this platform has no way to. */
+  keepAwake?: KeepAwakeTracker;
+}
+
+/** What the HTTP layer tells the keep-awake tracker (`KeepAwake` in production). */
+export interface KeepAwakeTracker {
+  /** A request with the paired TV's token arrived. */
+  activity(): void;
+  /** A stream response started sending; the returned function ends it. */
+  streamOpened(): () => void;
+  holding(): boolean;
 }

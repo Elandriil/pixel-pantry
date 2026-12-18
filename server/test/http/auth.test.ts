@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildApp } from "../../src/http/app";
 import { LOCKOUT_MS, MAX_PIN_FAILURES } from "../../src/http/auth";
-import { makeDeps, NOW, request, TEST_PIN, TEST_SERVER_ID, TEST_TOKEN } from "./helpers";
+import { makeDeps, NOW, raw, request, TEST_PIN, TEST_SERVER_ID, TEST_TOKEN } from "./helpers";
 
 const LOCAL = { remoteAddr: "127.0.0.1" };
 const bearer = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
@@ -195,4 +195,24 @@ test("a config that cannot be saved is tried again at most once a minute, not on
   clock += 61_000;
   expect((await request(app, "/api/home")).status).toBe(200);
   expect(saves).toBe(2);
+});
+
+test("only a request with the paired TV's token counts as TV activity", async () => {
+  let n = 0;
+  const deps = makeDeps({ keepAwake: { activity: () => { n++; }, streamOpened: () => () => {}, holding: () => false } });
+  const app = buildApp(deps);
+  await raw(app, "/api/info"); // public, even with the token
+  await raw(app, "/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: TEST_PIN }) });
+  await raw(app, "/api/home", { headers: { Authorization: "Bearer wrong" } }); // refused
+  expect(n).toBe(0);
+  expect((await raw(app, "/api/home", { headers: { Authorization: `Bearer ${TEST_TOKEN}` } })).status).toBe(200);
+  expect(n).toBe(1);
+});
+
+test("a throwing keep-awake tracker does not fail the TV's request", async () => {
+  const boom = () => { throw new Error("tracker broke"); };
+  const deps = makeDeps({ keepAwake: { activity: boom, streamOpened: boom, holding: boom } });
+  const app = buildApp(deps);
+  expect((await request(app, "/api/home")).status).toBe(200);
+  expect(deps.presence.lastSeenAt).toBe(NOW);
 });

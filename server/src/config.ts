@@ -30,6 +30,8 @@ export interface Config {
   startWithWindows: boolean;
   /** First-run setup on the admin page was finished or skipped. Set once (`/admin/api/setup/done`), never unset. */
   setupDone: boolean;
+  /** Hold off the computer's sleep while the TV uses the server (where this platform has a way to). */
+  keepAwake: boolean;
   auth: AuthConfig;
 }
 
@@ -42,6 +44,7 @@ export const DEFAULT_CONFIG: Config = {
   opensubtitles: { apiKey: "", username: "", password: "" },
   startWithWindows: true,
   setupDone: false,
+  keepAwake: true,
   auth: { serverId: "", pairingPin: "", clientToken: "", pairedAt: null },
 };
 
@@ -132,6 +135,7 @@ export function loadConfig(path: string, exists: (p: string) => boolean = exists
     startWithWindows: typeof raw.startWithWindows === "boolean" ? raw.startWithWindows : DEFAULT_CONFIG.startWithWindows,
     // a config from before the setup view: an installation that already has a folder never sees setup
     setupDone: typeof raw.setupDone === "boolean" ? raw.setupDone : libraries.length > 0,
+    keepAwake: typeof raw.keepAwake === "boolean" ? raw.keepAwake : DEFAULT_CONFIG.keepAwake,
     auth: {
       serverId: str(auth.serverId, ""),
       pairingPin: str(auth.pairingPin, ""),

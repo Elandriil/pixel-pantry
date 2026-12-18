@@ -160,3 +160,18 @@ test("pairedAt is read as a number, defaults to null, and a new pairing clears i
   expect(ensureAuth(paired).config.auth.pairedAt).toBe(1_700_000_000_000);
   expect(newPairing(paired).auth.pairedAt).toBeNull();
 });
+
+test("keepAwake defaults to on for a config written before it existed, and loads when set", () => {
+  const p = join(tmpDir(), "config.json");
+  expect(DEFAULT_CONFIG.keepAwake).toBe(true);
+  const cases: [unknown, boolean][] = [
+    [{ port: 9000 }, true],
+    [{ keepAwake: false }, false],
+    [{ keepAwake: true }, true],
+    [{ keepAwake: "no" }, true],
+  ];
+  for (const [content, expected] of cases) {
+    writeFileSync(p, JSON.stringify(content));
+    expect([JSON.stringify(content), loadConfig(p).keepAwake]).toEqual([JSON.stringify(content), expected]);
+  }
+});

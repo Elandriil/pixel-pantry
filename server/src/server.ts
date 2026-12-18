@@ -4,7 +4,7 @@ import { ensureAuth, loadConfig, saveConfig, type Config } from "./config";
 import { openDb } from "./db/db";
 import { trashPaths } from "./fs/trash";
 import { TvPresence } from "./http/auth";
-import type { Deps } from "./http/deps";
+import type { Deps, KeepAwakeTracker } from "./http/deps";
 import { probeFile } from "./library/probe";
 import { Repo } from "./library/repo";
 import { Scanner } from "./library/scanner";
@@ -27,6 +27,8 @@ export function buildDeps(opts: {
   onConfigSaved: (prev: Config, next: Config) => void;
   quit: () => void;
   tvApp?: TvApp | null;
+  /** Absent where this platform cannot hold sleep off. */
+  keepAwake?: KeepAwakeTracker;
 }): Deps & { db: Database } {
   const { dataDir, log } = opts;
   const cfgFile = configPath(dataDir);
@@ -73,5 +75,6 @@ export function buildDeps(opts: {
     now: Date.now,
     quit: () => opts.quit(),
     tvApp: opts.tvApp ?? null,
+    keepAwake: opts.keepAwake,
   };
 }

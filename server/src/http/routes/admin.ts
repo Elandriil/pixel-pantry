@@ -63,6 +63,7 @@ function maskedConfig(c: Config): Omit<Config, "auth"> {
     },
     startWithWindows: c.startWithWindows,
     setupDone: c.setupDone,
+    keepAwake: c.keepAwake,
   };
 }
 
@@ -124,6 +125,8 @@ function mergeConfig(old: Config, body: Record<string, unknown>): Config {
   const o = (os ?? {}) as Record<string, unknown>;
   const sww = body.startWithWindows;
   if (sww !== undefined && typeof sww !== "boolean") throw new HttpError(400, "startWithWindows must be a boolean");
+  const awake = body.keepAwake;
+  if (awake !== undefined && typeof awake !== "boolean") throw new HttpError(400, "keepAwake must be a boolean");
   // auth is never settable here: the PIN and token change only through the pairing reset
   return {
     auth: old.auth,
@@ -138,12 +141,22 @@ function mergeConfig(old: Config, body: Record<string, unknown>): Config {
     startWithWindows: (sww as boolean | undefined) ?? old.startWithWindows,
     // latched by /admin/api/setup/done, never settable here
     setupDone: old.setupDone,
+    keepAwake: (awake as boolean | undefined) ?? old.keepAwake,
   };
 }
 
 const sameLibraries = (a: Library[], b: Library[]) => JSON.stringify(a) === JSON.stringify(b);
 
 const positiveInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+
+/** Whether keep-awake holds the computer right now; a tracker that throws reads as not holding. */
+function keepAwakeHolding(deps: Deps): boolean {
+  try {
+    return deps.keepAwake?.holding() === true;
+  } catch {
+    return false;
+  }
+}
 
 export function adminRoutes(deps: Deps): Hono<Env> {
   const r = new Hono<Env>();
@@ -184,6 +197,8 @@ export function adminRoutes(deps: Deps): Hono<Env> {
       serverId: cfg.auth.serverId,
       tmdbConfigured: cfg.tmdbApiKey !== "",
       opensubtitlesConfigured: cfg.opensubtitles.apiKey !== "",
+      keepAwakeSupported: deps.keepAwake !== undefined,
+      keepAwakeHolding: keepAwakeHolding(deps),
     });
   });
 

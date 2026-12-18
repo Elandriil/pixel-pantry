@@ -26,6 +26,60 @@ const IMAGE_SIZES: readonly string[] = ["w342", "w500", "w780", "w1280", "origin
 
 type ByteRange = { start: number; end: number } | "unsatisfiable" | null;
 
+const noop = () => {};
+
+/** Counts a stream as open for keep-awake. A tracker that throws is ignored: it must never break a stream. */
+function countStream(keepAwake: Deps["keepAwake"]): () => void {
+  let end: () => void;
+  try {
+    end = keepAwake?.streamOpened() ?? noop;
+  } catch {
+    return noop;
+  }
+  return () => {
+    try {
+      end();
+    } catch {}
+  };
+}
+
+/**
+ * Bytes `start`..`end` of a file as a response body.
+ *
+ * A Node read stream sends the first chunk at once. `Bun.file(...).slice()` as a body reads the whole slice into
+ * memory first (on Windows at least): an open-ended `bytes=0-` of a 900 MB file stalled every request for 30 s
+ * and the TV app gave up. 1 MB chunks keep the loop free and the socket fed.
+ *
+ * Keep-awake: the file is opened, and the stream counted as open, at the first read (highWaterMark 0: nothing is
+ * pulled before), so a response that is never sent opens nothing. The count ends on the read stream's `close`,
+ * which Node emits once after the end, a read error or destroy; a cancel (the TV seeking away, or its connection
+ * dropping: Bun cancels the body then) destroys it.
+ */
+function fileBody(path: string, start: number, end: number, keepAwake: Deps["keepAwake"]): ReadableStream<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let cancelled = false;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        if (!reader) {
+          const file = createReadStream(path, { start, end, highWaterMark: 1 << 20 });
+          reader = (Readable.toWeb(file) as unknown as ReadableStream<Uint8Array>).getReader();
+          file.once("close", countStream(keepAwake));
+        }
+        const { done, value } = await reader.read();
+        if (cancelled) return; // cancelled while this read was pending
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel(reason) {
+        cancelled = true;
+        return reader?.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
 /**
  * Parses a `Range` header against a file of `size` bytes. Only `bytes=a-b` and `bytes=a-` are served;
  * with several ranges the first wins; a suffix range `bytes=-n` is the last n bytes (n = 0 is 416).
@@ -60,11 +114,7 @@ export function streamRoutes(deps: Deps): Hono {
     const bun = Bun.file(path);
     if (!(await bun.exists())) throw new HttpError(404, "File missing on disk");
     const size = bun.size;
-    // A Node read stream sends the first chunk at once. `Bun.file(...).slice()` as a body reads the whole slice
-    // into memory first (on Windows at least): an open-ended `bytes=0-` of a 900 MB file stalled every request
-    // for 30 s and the TV app gave up. 1 MB chunks keep the loop free and the socket fed.
-    const body = (start: number, end: number) =>
-      Readable.toWeb(createReadStream(path, { start, end, highWaterMark: 1 << 20 })) as unknown as ReadableStream;
+    const body = (start: number, end: number) => fileBody(path, start, end, deps.keepAwake);
 
     const headers: Record<string, string> = {
       "Accept-Ranges": "bytes",
