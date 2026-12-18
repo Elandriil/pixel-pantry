@@ -240,3 +240,23 @@ test("scanEnded sees a check for new files that ended between two looks", () => 
   expect(L.scanEnded(null, idle(NOW))).toBe(false);
   expect(L.scanEnded(idle(NOW), null)).toBe(false);
 });
+
+test("problems does not repeat a missing folder as a failed check, also once the folder is back", () => {
+  const kinds = (status: unknown) => L.problems(status).map((p: { kind: string }) => p.kind);
+  const gone = healthy({
+    libraries: [{ id: "lib-1", path: "E:\\Movies", category: "movies", found: false }],
+    lastScanError: "Library folder not found: E:\\Movies",
+  });
+  expect(kinds(gone)).toEqual(["folder-missing"]);
+  // the drive is plugged in again and no check has run since: the old complaint is no longer true
+  expect(kinds(healthy({ lastScanError: "Library folder not found: E:\\Movies" }))).toEqual([]);
+  expect(kinds(healthy({ lastScanError: "No library folders set" }))).toEqual([]);
+  expect(kinds(healthy({ lastScanError: "EPERM: D:\\TV" }))).toEqual(["scan-error"]);
+});
+
+test("newAddress is where the page will be after a port change, or null when the port is the page's own", () => {
+  expect(L.newAddress(healthy({ port: 8800 }), "localhost", 8765)).toBe("http://localhost:8800/admin");
+  expect(L.newAddress(healthy({ port: 8800 }), "127.0.0.1", 8765)).toBe("http://127.0.0.1:8800/admin");
+  expect(L.newAddress(healthy({ port: 8765 }), "localhost", 8765)).toBeNull();
+  expect(L.newAddress(null, "localhost", 8765)).toBeNull();
+});

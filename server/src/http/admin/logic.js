@@ -68,6 +68,9 @@ const PantryLogic = (() => {
     return status.setupDone ? "home" : "setup";
   }
 
+  /** What the scanner says when folders are missing or none are set (see Scanner.scan). */
+  const FOLDER_COMPLAINT = /^(No library folders set|Library folder not found:)/;
+
   /** What needs the owner, most basic first. `view` is where the fix is, or null when it is on Home itself. */
   function problems(status) {
     const out = [];
@@ -77,13 +80,23 @@ const PantryLogic = (() => {
         out.push({ kind: "folder-missing", text: lib.path + " can't be found. Is the drive plugged in?", view: "folders" });
       }
     }
-    // with no folders the scan's own complaint only repeats the first card
-    if (status.lastScanError && status.libraries.length > 0) {
+    // A check that only found folders missing says nothing the cards above do not say, and they are live while
+    // its complaint is as old as the last check: once the drive is back it would be wrong.
+    if (status.lastScanError && !FOLDER_COMPLAINT.test(status.lastScanError)) {
       out.push({ kind: "scan-error", text: "The last check for new files failed: " + status.lastScanError, view: "help" });
     }
     if (!status.tmdbConfigured) out.push({ kind: "no-posters", text: "Posters and descriptions are not set up.", view: "services" });
     if (!status.tvPaired) out.push({ kind: "no-tv", text: "No TV is connected yet.", view: null });
     return out;
+  }
+
+  /**
+   * The address this page will have once the server runs on the port it was told to use, or null when that is
+   * the port the page came from. `status.port` is the configured port; the page's own is the one in use.
+   */
+  function newAddress(status, hostname, pagePort) {
+    if (!status || status.port === pagePort) return null;
+    return "http://" + hostname + ":" + status.port + "/admin";
   }
 
   /** A TMDB image address for a poster path, or null for anything that is not a plain `/name.jpg`. */
@@ -210,6 +223,7 @@ const PantryLogic = (() => {
     setupSummary,
     landingView,
     problems,
+    newAddress,
     posterUrl,
     autostartLabel,
     pathExample,

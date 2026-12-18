@@ -35,7 +35,13 @@ async function api(path, opts = {}) {
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(init.body);
   }
-  const res = await fetch("/admin/api/" + path, init);
+  let res;
+  try {
+    res = await fetch("/admin/api/" + path, init);
+  } catch {
+    // the browser's own words here are "Failed to fetch" or "Load failed"
+    throw new Error("Pixel Pantry isn't answering.");
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error((data && data.error) || "HTTP " + res.status);
   return data;
@@ -75,15 +81,26 @@ let pollRun = 0;
 /** A view that needs fresh status sooner (setup waiting for the TV) sets this while it is open. */
 let fastPoll = false;
 
-async function refreshStatus() {
-  const run = ++pollRun;
+/** After Quit the page is one notice: nothing polls or routes any more. */
+let halted = false;
+let latestPoll = Promise.resolve();
+
+/** Fetches the status and tells the views. Resolves once `state` holds the newest answer asked for. */
+function refreshStatus() {
+  if (halted) return Promise.resolve();
+  latestPoll = pollStatus(++pollRun);
+  return latestPoll;
+}
+
+async function pollStatus(run) {
   clearTimeout(statusTimer);
   let next = null;
   try {
     next = await api("status");
   } catch {}
-  // a newer call started while this one waited: it owns the result and the one timer
-  if (run !== pollRun) return;
+  // a newer call started while this one waited: it owns the result and the one timer, and whoever awaits this
+  // call reads `state` afterwards, so it is done only when the newer one is
+  if (run !== pollRun) return latestPoll;
   const before = state.status;
   state.reachable = next !== null;
   if (next) state.status = next;
@@ -104,6 +121,15 @@ async function refreshUnmatched() {
   renderShell();
   emit("unmatched");
 }
+
+/** The port the server listens on right now: the one this page came from (`status.port` is the configured one). */
+const pagePort = () => Number(location.port) || (location.protocol === "https:" ? 443 : 80);
+/** Where the page will be after a restart on a changed port, or null. */
+const movedTo = () => L.newAddress(state.status, location.hostname, pagePort());
+/** Writes text only when it differs, so a screen reader is not told the same thing at every poll. */
+const setText = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
 
 const unmatchedCount = () => L.reviewList(state.unmatched, state.status).length;
 
@@ -231,6 +257,9 @@ function pageHead(title, lead) {
 }
 
 const navLinks = {};
+/** Shown under the status line when the server is gone and its port was changed: it is probably there now. */
+const movedLink = el("a", { class: "server-moved", hidden: true, text: "Try its new address" });
+
 function buildNav() {
   for (const v of VIEWS) {
     const extra = el("span", { hidden: true });
@@ -239,6 +268,7 @@ function buildNav() {
     byId("nav").append(a);
   }
   navLinks.setup.a.hidden = true;
+  byId("server-state").after(movedLink);
 }
 
 /** Menu and status line from the current state. Updates in place, so keyboard focus in the menu survives a poll. */
@@ -246,7 +276,10 @@ function renderShell() {
   const s = state.status;
   const line = L.statusLine(state.reachable ? s : null);
   byId("server-state").dataset.tone = s || !state.reachable ? line.tone : "busy";
-  byId("server-state-text").textContent = s || !state.reachable ? line.text : "Connecting…";
+  setText(byId("server-state-text"), s || !state.reachable ? line.text : "Connecting…");
+  const to = state.reachable ? null : movedTo();
+  movedLink.hidden = !to;
+  if (to) movedLink.href = to;
 
   for (const v of VIEWS) {
     const { a } = navLinks[v.name];
@@ -296,7 +329,7 @@ function show(name) {
 /** Shows the view the address names. Nothing is shown before the first status answer: views can count on one. */
 function route() {
   const s = state.status;
-  if (!s) return;
+  if (!s || halted) return;
   const name = location.hash.replace(/^#\/?/, "");
   const known = VIEWS.some((v) => v.name === name);
   if (!known) return void location.replace("#/" + L.landingView(s));
@@ -432,27 +465,36 @@ defineView("home", {
 
     const count = (n, one, many) => el("span", {}, [el("b", { text: String(n) }), " " + (n === 1 ? one : many)]);
 
+    let drawnProblems = null;
     const update = () => {
       const s = state.status;
       const found = L.problems(s);
       // what is shown below is the last answer the server gave; while it is quiet, nothing here claims to be live
       const busy = state.reachable && L.scanning(s);
       headline.textContent = L.homeHeadline(s, state.reachable);
-      address.textContent = !state.reachable
-        ? "Pixel Pantry isn't answering. This page catches up by itself once it is running again."
-        : s.lanAddresses.length
-          ? "Your TV reaches this computer at " + s.lanAddresses[0] + ":" + s.port + "."
-          : "This computer has no network address right now, so a TV can't reach it.";
+      setText(
+        address,
+        !state.reachable
+          ? "Pixel Pantry isn't answering. This page catches up by itself once it is running again."
+          : s.lanAddresses.length
+            ? "Your TV reaches this computer at " + s.lanAddresses[0] + ":" + pagePort() + "."
+            : "This computer has no network address right now, so a TV can't reach it.",
+      );
 
       problemList.hidden = found.length === 0;
-      problemList.replaceChildren(
-        ...found.map((p) =>
-          el("div", { class: "notice" + (p.kind === "folder-missing" || p.kind === "scan-error" ? " bad" : "") }, [
-            el("span", { text: p.text }),
-            p.view ? el("a", { class: "btn secondary", href: "#/" + p.view, text: PROBLEM_ACTIONS[p.kind] }) : null,
-          ]),
-        ),
-      );
+      // redrawn only when the problems changed, so a card's button keeps the keyboard between polls
+      const cards = JSON.stringify(found);
+      if (cards !== drawnProblems) {
+        drawnProblems = cards;
+        problemList.replaceChildren(
+          ...found.map((p) =>
+            el("div", { class: "notice" + (p.kind === "folder-missing" || p.kind === "scan-error" ? " bad" : "") }, [
+              el("span", { text: p.text }),
+              p.view ? el("a", { class: "btn secondary", href: "#/" + p.view, text: PROBLEM_ACTIONS[p.kind] }) : null,
+            ]),
+          ),
+        );
+      }
 
       pin.update(s.pairingPin);
       tvState.className = "small " + (s.tvPaired ? "ok-text" : "muted");
@@ -501,8 +543,12 @@ defineView("settings", {
   render(container) {
     // start with the computer
     const autostart = el("input", { type: "checkbox", disabled: true });
+    // while a change is being saved the switch stays enabled (disabling it would drop the keyboard's place);
+    // a second flick in that moment is undone instead
+    let saving = false;
     autostart.addEventListener("change", async () => {
-      autostart.disabled = true;
+      if (saving) return void (autostart.checked = !autostart.checked);
+      saving = true;
       try {
         await api("config", { method: "PUT", body: { startWithWindows: autostart.checked } });
         toast("Saved");
@@ -510,7 +556,7 @@ defineView("settings", {
         autostart.checked = !autostart.checked;
         toastError("Couldn't save that setting.", err);
       }
-      autostart.disabled = false;
+      saving = false;
     });
     const startup = el("section", { class: "panel" }, [
       el("h2", { text: "Starting up" }),
@@ -532,19 +578,25 @@ defineView("settings", {
         return;
       }
       try {
-        const r = await api("config", { method: "PUT", body: { port: value } });
-        if (r.restartRequired) {
-          restart.replaceChildren(
-            el("span", {
-              text: "Restart Pixel Pantry to use the new port. After that this page is at http://localhost:" + value + "/admin.",
-            }),
-          );
-          restart.hidden = false;
-        } else toast("Saved");
+        await api("config", { method: "PUT", body: { port: value } });
+        toast("Saved");
       } catch (err) {
-        toastError("Couldn't save the port.", err);
+        return void toastError("Couldn't save the port.", err);
       }
+      await refreshStatus();
     });
+    // from the status, not from the click: the notice is still there after leaving Settings or reloading the page
+    const showRestart = () => {
+      const to = movedTo();
+      restart.hidden = !to;
+      if (!to || restart.dataset.to === to) return;
+      restart.dataset.to = to;
+      restart.replaceChildren(
+        el("span", {}, ["Restart Pixel Pantry to use the new port. After that this page is at ", el("a", { href: to, text: to }), "."]),
+      );
+    };
+    showRestart();
+    whileOpen(onStatus(showRestart));
     const network = el("section", { class: "panel" }, [
       el("h2", { text: "Port" }),
       el("div", { class: "field" }, [
@@ -598,8 +650,13 @@ defineView("settings", {
   },
 });
 
-/** After Quit: nothing on the page works any more, so it says so and stops asking the server. */
+/**
+ * After Quit: nothing on the page works any more, so it says so and stops. It keeps asking quietly whether the
+ * server is back, and opens the page again when it is.
+ */
 function stopped() {
+  const to = movedTo();
+  halted = true;
   pollRun++;
   clearTimeout(statusTimer);
   for (const undo of cleanups.splice(0)) undo();
@@ -607,9 +664,21 @@ function stopped() {
   document.body.replaceChildren(
     el("main", { class: "view stopped" }, [
       el("h1", { text: "Pixel Pantry has stopped." }),
-      el("p", { class: "lead", text: "Start it again to use this page and the TV app." }),
+      el("p", { class: "lead", text: "Start it again to use the TV app. This page opens again by itself once it is running." }),
+      to ? el("p", { class: "lead" }, ["Its port was changed, so after the restart this page is at ", el("a", { href: to, text: to }), "."]) : null,
     ]),
   );
+  // the server takes a moment to go: only an answer that comes after a silence means it was started again
+  let gone = false;
+  setInterval(async () => {
+    try {
+      await api("status");
+    } catch {
+      gone = true;
+      return;
+    }
+    if (gone) location.reload();
+  }, POLL_FAST_MS);
 }
 
 // ---------- Help & logs ----------
@@ -629,7 +698,8 @@ defineView("help", {
     ]);
 
     const onlyProblems = el("input", { type: "checkbox" });
-    const list = el("div", { class: "log", attrs: { role: "log", tabindex: 0, "aria-label": "Activity log" } });
+    // a group, not role="log": the list is redrawn whole, and a live region would read all of it out again
+    const list = el("div", { class: "log", attrs: { role: "group", tabindex: 0, "aria-label": "Activity log" } });
     let lines = [];
     const shown = () => (onlyProblems.checked ? lines.filter((l) => L.logLevel(l) !== "info") : lines);
     const draw = () => {
@@ -666,11 +736,12 @@ defineView("help", {
 
     const update = () => {
       const now = state.status;
-      scanError.hidden = !now.lastScanError;
-      scanError.replaceChildren(el("span", { text: "The last check for new files failed: " + now.lastScanError }));
+      const failed = L.problems(now).find((p) => p.kind === "scan-error");
+      scanError.hidden = !failed;
+      if (failed && scanError.textContent !== failed.text) scanError.replaceChildren(el("span", { text: failed.text }));
       addresses.replaceChildren(
         ...(now.lanAddresses.length
-          ? now.lanAddresses.map((ip) => el("li", { text: "http://" + ip + ":" + now.port }))
+          ? now.lanAddresses.map((ip) => el("li", { text: "http://" + ip + ":" + pagePort() }))
           : [el("li", { class: "muted", text: "No network address found." })]),
       );
       version.textContent = "Pixel Pantry server, version " + now.version;
@@ -845,6 +916,17 @@ function folderEditor(extra = []) {
     );
   });
 
+  // set while a row's own action saves: the row it was clicked in is redrawn, and the keyboard goes to "Add a folder"
+  let acting = false;
+  const act = async (save) => {
+    acting = true;
+    try {
+      await save();
+    } finally {
+      acting = false;
+    }
+  };
+
   const row = (lib) => {
     const others = () => state.status.libraries.filter((l) => l.id !== lib.id);
     const move = button(
@@ -852,14 +934,17 @@ function folderEditor(extra = []) {
       async () => {
         const path = await pickFolder({ title: "Where is this folder now?" });
         if (!path) return;
-        await saveLibraries(
-          state.status.libraries.map((l) => (l.id === lib.id ? { ...l, path } : l)),
-          "Location changed. Checking for new files…",
-          "Couldn't change the location.",
+        await act(() =>
+          saveLibraries(
+            state.status.libraries.map((l) => (l.id === lib.id ? { ...l, path } : l)),
+            "Location changed. Checking for new files…",
+            "Couldn't change the location.",
+          ),
         );
       },
       "quiet",
     );
+    move.setAttribute("aria-label", "Change location of " + lib.path);
     const remove = button(
       "Remove",
       async () => {
@@ -869,10 +954,11 @@ function folderEditor(extra = []) {
           confirmLabel: "Remove",
           danger: true,
         });
-        if (yes) await saveLibraries(others(), "Folder removed.", "Couldn't remove that folder.");
+        if (yes) await act(() => saveLibraries(others(), "Folder removed.", "Couldn't remove that folder."));
       },
       "quiet",
     );
+    remove.setAttribute("aria-label", "Remove " + lib.path);
     return el("li", { class: "folder" + (lib.found ? "" : " missing") }, [
       el("div", { class: "folder-main" }, [
         el("span", { class: "folder-path", text: lib.path }),
@@ -897,6 +983,7 @@ function folderEditor(extra = []) {
         ? libs.map(row)
         : [el("li", { class: "muted", text: "No folders yet. Add the folder where your shows or movies are." })]),
     );
+    if (acting && !document.querySelector("dialog[open]")) add.focus();
   };
   update();
   whileOpen(onStatus(update));
@@ -1143,10 +1230,26 @@ function reviewCard(entry) {
   const where = [CATEGORY_LABELS[entry.category] || entry.category, entry.type === "show" ? plural(entry.fileCount, "file", "files") : null]
     .filter(Boolean)
     .join(", ");
+  const heading = el("h2", { text: entry.parsedTitle, tabIndex: -1 });
+  // what happened in the card, for a screen reader
+  const said = el("p", { class: "sr-only", attrs: { role: "status" } });
+  card.heading = heading;
   card.el = el("article", { class: "panel review-card" }, [
-    el("header", {}, [el("h2", { text: entry.parsedTitle }), el("p", { class: "muted small", text: where })]),
+    el("header", {}, [heading, el("p", { class: "muted small", text: where })]),
+    said,
     body,
   ]);
+
+  /**
+   * Shows new content in the card and says `spoken` to a screen reader. The control that was just used goes
+   * away with the old content, so a keyboard that was in the card is put on the card's heading.
+   */
+  function fill(spoken, ...nodes) {
+    const held = card.el.contains(document.activeElement);
+    body.replaceChildren(...nodes);
+    said.textContent = spoken;
+    if (held && !card.el.contains(document.activeElement)) heading.focus({ preventScroll: true });
+  }
 
   const query = el("input", { class: "input", type: "search", value: entry.parsedTitle, attrs: { "aria-label": "Search by another name" } });
   query.addEventListener("keydown", (e) => {
@@ -1156,15 +1259,16 @@ function reviewCard(entry) {
 
   async function choose(tmdbId, title, year) {
     const before = [...body.childNodes];
-    body.replaceChildren(el("p", { class: "muted", text: "Saving…" }));
+    fill("Saving…", el("p", { class: "muted", text: "Saving…" }));
     try {
       await api("match", { method: "POST", body: { type: entry.type, id: entry.id, tmdbId } });
     } catch (err) {
-      body.replaceChildren(...before);
+      fill("", ...before);
       return void toastError("Couldn't save that choice.", err);
     }
     card.done = true;
-    body.replaceChildren(
+    fill(
+      "Got it: " + title + yearText(year),
       el("p", {}, [
         el("span", { class: "ok-text", text: "Got it: " + title + yearText(year) }),
         el("span", { class: "muted", text: " Fetching its poster and details…" }),
@@ -1190,41 +1294,46 @@ function reviewCard(entry) {
     const q = String(text).trim();
     if (!q) return;
     card.started = true;
-    body.replaceChildren(el("p", { class: "muted", text: "Looking up “" + q + "”…" }));
+    fill("Looking up " + q, el("p", { class: "muted", text: "Looking up “" + q + "”…" }));
     let results;
     try {
       results = await api("tmdb/search?" + new URLSearchParams({ type: entry.type === "show" ? "tv" : "movie", q }));
     } catch (err) {
       query.value = q;
-      return void body.replaceChildren(
+      return void fill(
+        "Couldn't look that up.",
         el("p", { class: "danger-text", text: "Couldn't look that up. " + err.message }),
         searchRow,
       );
     }
     query.value = q;
     if (!results.length) {
-      return void body.replaceChildren(el("p", { text: "TMDB has nothing called “" + q + "”. Try a shorter or different name." }), searchRow);
+      return void fill(
+        "No results for " + q,
+        el("p", { text: "TMDB has nothing called “" + q + "”. Try a shorter or different name." }),
+        searchRow,
+      );
     }
+    // the five likeliest first; "None of these" brings the rest TMDB sent, and a field to search by another name
+    const grid = el("div", { class: "candidates" }, results.slice(0, 5).map(candidate));
     const other = button(
       "None of these",
       () => {
+        grid.append(...results.slice(5).map(candidate));
         other.replaceWith(searchRow);
         query.focus();
         query.select();
       },
       "quiet",
     );
-    body.replaceChildren(
-      el("p", { text: "Which one is it?" }),
-      el("div", { class: "candidates" }, results.slice(0, 5).map(candidate)),
-      el("div", {}, [other]),
-    );
+    fill(plural(Math.min(results.length, 5), "result", "results") + " for " + q, el("p", { text: "Which one is it?" }), grid, el("div", {}, [other]));
   }
 
   function guess() {
     card.started = true;
     const name = entry.matchedTitle + yearText(entry.year);
-    body.replaceChildren(
+    fill(
+      "",
       el("div", { class: "guess" }, [
         posterBox(entry.posterPath, entry.matchedTitle),
         el("div", { class: "stack" }, [
@@ -1253,7 +1362,7 @@ function reviewCard(entry) {
 
 defineView("review", {
   render(container) {
-    const headline = el("h1");
+    const headline = el("h1", { tabIndex: -1 });
     const lead = el("p", { class: "lead" });
     const setup = el("div", { class: "notice", hidden: true }, [
       el("span", { text: "Posters and descriptions are not set up, so Pixel Pantry can't look titles up yet." }),
@@ -1273,6 +1382,7 @@ defineView("review", {
     whileOpen(() => watcher.disconnect());
 
     const sync = () => {
+      const focused = [...cards.entries()].find(([, c]) => c.el.contains(document.activeElement));
       const ready = state.status.tmdbConfigured;
       const entries = L.reviewList(state.unmatched, state.status);
       const total = entries.length;
@@ -1311,6 +1421,11 @@ defineView("review", {
         watcher.unobserve(card.el);
         card.el.remove();
         cards.delete(key);
+      }
+      // the card the keyboard was in was replaced or is gone: put it on what took its place, or on the page's heading
+      if (focused && !focused[1].el.isConnected) {
+        const next = cards.get(focused[0]);
+        (next ? next.heading : headline).focus({ preventScroll: true });
       }
     };
     sync();
@@ -1405,14 +1520,19 @@ defineView("setup", {
       const mark = el("span", { class: "step-mark", attrs: { "aria-hidden": "true" } });
       const title = el("h2", { text: step.title, tabIndex: -1 });
       const summary = el("p", { class: "muted small" });
+      // for a screen reader: which step a button belongs to, and whether the step is done
+      const done = el("span", { class: "sr-only" });
+      title.append(done);
       const edit = button("Edit", () => open(step.name), "quiet");
+      edit.setAttribute("aria-label", "Edit: " + step.title);
       const close = button("Close", backToNext, "quiet");
+      close.setAttribute("aria-label", "Close: " + step.title);
       const body = el("div", { class: "step-body stack" }, bodies[step.name]);
       const li = el("li", { class: "step" }, [
         el("div", { class: "step-head" }, [mark, el("div", { class: "step-title" }, [title, summary]), edit, close]),
         body,
       ]);
-      return { ...step, number: i + 1, li, mark, title, summary, edit, close, body };
+      return { ...step, number: i + 1, li, mark, title, done, summary, edit, close, body };
     });
 
     container.append(
@@ -1440,6 +1560,9 @@ defineView("setup", {
         const isDone = done[step.name];
         step.li.dataset.state = isOpen ? "open" : isDone ? "done" : "todo";
         step.mark.textContent = isDone ? "✓" : String(step.number);
+        setText(step.done, isDone ? ", done" : "");
+        if (isOpen) step.li.setAttribute("aria-current", "step");
+        else step.li.removeAttribute("aria-current");
         step.summary.textContent = isDone ? L.setupSummary(step.name, s) : "";
         step.summary.hidden = !isDone || isOpen;
         step.body.hidden = !isOpen;
@@ -1449,7 +1572,7 @@ defineView("setup", {
 
       pin.update(s.pairingPin);
       address.textContent = s.lanAddresses.length
-        ? "If the TV doesn't find this computer by itself, type this address on the TV: " + s.lanAddresses[0] + ":" + s.port
+        ? "If the TV doesn't find this computer by itself, type this address on the TV: " + s.lanAddresses[0] + ":" + pagePort()
         : "This computer has no network address right now, so a TV can't reach it.";
       skip.hidden = !(done.folders && done.posters && done.tv);
       skip.textContent = done.subtitles ? "Finish setup" : "Skip for now";
