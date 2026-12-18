@@ -1,10 +1,33 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+}
+
+// versionCode = number of commits that touch tv/ (Android only installs an update with a higher one);
+// versionName follows it. -PpantryVersionCode=N overrides the number. No git, or a source archive: 1 / 0.1.0-dev.
+val gitCommitCount: Int? = runCatching {
+    val result = providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD", "--", ".")
+        workingDir = rootDir
+        isIgnoreExitValue = true
+    }
+    result.standardOutput.asText.get().trim().toIntOrNull()
+}.getOrNull()
+val pantryVersionCode: Int? = (findProperty("pantryVersionCode") as String?)?.toIntOrNull() ?: gitCommitCount
+
+// Release signing: tv/keystore.properties (not committed). Without it the release build uses the debug key.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val hasReleaseKey = keystoreProps.containsKey("storeFile")
+if (!hasReleaseKey) {
+    logger.warn("WARNING: tv/keystore.properties not found, release APK is signed with the DEBUG key")
 }
 
 android {
@@ -16,16 +39,26 @@ android {
         applicationId = "app.pixelpantry.tv"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = pantryVersionCode ?: 1
+        versionName = if (pantryVersionCode != null) "0.1.$pantryVersionCode" else "0.1.0-dev"
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("pantryRelease") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // Sideload build for the TV: not minified, and signed with the debug key so `assembleRelease` yields
-            // an installable APK without a release keystore (see README, "Sideloading on the Bravia").
+            // Sideload build for the TV: not minified, signed with the release key (see README, "Versions and signing").
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "pantryRelease" else "debug")
         }
     }
 

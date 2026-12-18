@@ -10,3 +10,5 @@ tv/local.properties
 tv/.idea/
 *.iml
 tv/.kotlin/
+tv/keystore.properties
+*.jks

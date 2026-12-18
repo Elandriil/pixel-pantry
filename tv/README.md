@@ -30,11 +30,24 @@ SDK packages: `platform-tools`, `platforms;android-34`, `platforms;android-35`
 ./gradlew :app:assembleRelease     # app/build/outputs/apk/release/app-release.apk (sideload build, see below)
 ```
 
-The release build (`versionName` 0.1.0, `versionCode` 1) is **not minified and is signed with the debug key**
-(`signingConfig = signingConfigs.getByName("debug")` in `app/build.gradle.kts`), so it installs without a release
-keystore. That is fine for sideloading onto your own TV; it is not a Play Store build. Because both builds share
-the application id and the debug key, `adb install -r` of one over the other keeps the app's data (server
-address, cached settings).
+### Versions and signing
+
+`versionCode` is the number of commits that touch `tv/` (`git rev-list --count HEAD -- .`, run in `tv/`) and
+`versionName` is `0.1.<versionCode>`, so every commit that changes the app makes the next build an update Android
+accepts. Uncommitted work keeps the number of the last commit. Without git (a source archive) the build uses
+`1` / `0.1.0-dev`. `-PpantryVersionCode=101` overrides the number (the name follows: `0.1.101`).
+
+The release build is not minified and is signed with its own key: the keystore is `~/.pixel-pantry/tv-release.jks`
+(alias `pixelpantry`), and `tv/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`)
+points the build at it. Neither file is committed. Without `keystore.properties` the build still works but warns
+and signs with the debug key.
+
+**Back up both the keystore and `keystore.properties`** (a password manager or an encrypted drive). Android only
+updates an app that is signed with the same key, so if they are lost the next build cannot replace the app on the
+TV: you uninstall it, install the new build over ADB and pair with the server again.
+
+A debug build is signed with the debug key, so it no longer installs over the release-signed app on the TV
+(`adb install -r` fails with a signature mismatch); uninstall first, or use the emulator for debug builds.
 
 ## Emulator
 
