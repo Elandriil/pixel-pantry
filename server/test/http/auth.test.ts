@@ -162,3 +162,19 @@ test("a config that cannot be saved does not fail the TV's request", async () =>
   expect(deps.presence.lastSeenAt).toBe(NOW);
   expect(deps.config().auth.pairedAt).toBeNull();
 });
+
+test("a config that cannot be saved does not fail pairing", async () => {
+  const deps = makeDeps({
+    saveConfig: () => {
+      throw new Error("disk full");
+    },
+  });
+  const app = buildApp(deps);
+  const res = await app.request("/api/pair", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Host: "192.168.1.10:8765" },
+    body: JSON.stringify({ pin: deps.config().auth.pairingPin }),
+  });
+  expect(res.status).toBe(200);
+  expect((await res.json()).token).toBe(deps.config().auth.clientToken);
+});

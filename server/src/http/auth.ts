@@ -112,7 +112,12 @@ export function pairRoutes(deps: Deps): Hono {
     }
     gate.succeeded();
     deps.log.info("TV paired");
-    deps.saveConfig({ ...deps.config(), auth: { ...auth, pairedAt: deps.now() } });
+    // remembering that a TV paired is for the admin page; a config that cannot be written must not cost the TV its token
+    try {
+      deps.saveConfig({ ...deps.config(), auth: { ...auth, pairedAt: deps.now() } });
+    } catch (err) {
+      deps.log.warn("could not record the pairing", { error: err instanceof Error ? err.message : String(err) });
+    }
     return c.json({ token: auth.clientToken, serverId: auth.serverId });
   });
 
