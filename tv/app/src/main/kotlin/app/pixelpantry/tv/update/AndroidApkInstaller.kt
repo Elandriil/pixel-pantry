@@ -85,13 +85,14 @@ class AndroidApkInstaller(context: Context) : ApkInstaller {
         val result = CompletableDeferred<InstallResult>()
         var sessionId = -1
         try {
-            sessionId = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 // A session left by a flow that never finished (the process died in it) only holds space.
                 packageInstaller.mySessions.forEach { runCatching { packageInstaller.abandonSession(it.sessionId) } }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(app.packageName)
                 params.setSize(apk.length())
-                packageInstaller.createSession(params)
+                // Set inside the block: a cancellation as it returns still finds (and abandons) the session.
+                sessionId = packageInstaller.createSession(params)
             }
             synchronized(lock) { waiting = sessionId to result }
             withContext(Dispatchers.IO) {
@@ -105,7 +106,9 @@ class AndroidApkInstaller(context: Context) : ApkInstaller {
             }
             return result.await()
         } catch (e: Throwable) {
-            // Cancelled, or the session could not be written: Android must not keep (or still ask about) it.
+            // Cancelled (BACK on "Installing…"), or the session could not be written: Android must not keep (or still
+            // ask about) it. Abandoning a session that is already committed or gone throws; that is fine. A status
+            // that still arrives finds no waiter in onStatus and is ignored.
             if (sessionId >= 0) runCatching { packageInstaller.abandonSession(sessionId) }
             throw e
         } finally {

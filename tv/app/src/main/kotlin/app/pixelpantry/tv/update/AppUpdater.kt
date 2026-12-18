@@ -149,7 +149,11 @@ class AppUpdater(
         }
     }
 
-    /** From NeedsPermission or Downloading back to Idle. Once Android's installer has the file it is its call. */
+    /**
+     * From NeedsPermission, Downloading or Installing back to Idle, without a toast. Installing: only reachable while
+     * the app's own dialog is in front, i.e. Android's confirmation went out of sight (it would take BACK itself);
+     * the installer abandons its session, so the flow cannot wedge on an answer that never comes.
+     */
     fun cancel() {
         synchronized(lock) {
             when (_step.value) {
@@ -158,8 +162,8 @@ class AppUpdater(
                     asking = null
                     _step.value = Step.Idle
                 }
-                is Step.Downloading -> flow?.cancel() // Idle when the coroutine has ended (see start)
-                else -> {}
+                is Step.Downloading, Step.Installing -> flow?.cancel() // Idle when the coroutine has ended (see start)
+                Step.Idle -> {}
             }
         }
     }
@@ -224,7 +228,7 @@ class AppUpdater(
         val context = currentCoroutineContext()
         synchronized(lock) {
             context.ensureActive() // cancel() came first: the installer never sees the file
-            _step.value = Step.Installing // from here cancel() leaves the flow alone
+            _step.value = Step.Installing
         }
         val result = try {
             installer.install(apk)

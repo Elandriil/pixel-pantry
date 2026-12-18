@@ -3,6 +3,7 @@ package app.pixelpantry.tv.update
 import app.pixelpantry.tv.api.ApiException
 import app.pixelpantry.tv.api.AppInfo
 import app.pixelpantry.tv.update.AppUpdater.Step
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -65,6 +66,8 @@ private class FakeInstaller : ApkInstaller {
     var gate: CompletableDeferred<Unit>? = null
     /** Thrown by [install] (after recording the file) instead of answering. */
     var failure: Exception? = null
+    /** Installs whose coroutine was cancelled while they waited (Android's answer never came). */
+    var cancelledInstalls = 0
 
     override fun canInstall() = allowed
 
@@ -76,7 +79,12 @@ private class FakeInstaller : ApkInstaller {
     override suspend fun install(apk: File): InstallResult {
         installs++
         installed += apk.readBytes()
-        gate?.await()
+        try {
+            gate?.await()
+        } catch (e: CancellationException) {
+            cancelledInstalls++
+            throw e
+        }
         failure?.let { throw it }
         return result
     }
@@ -343,6 +351,34 @@ class AppUpdaterTest {
         assertEquals("a cancelled question does not continue", Step.Idle, u.step.value)
         assertEquals(1, source.downloads)
         u.assertSnoozed(57)
+    }
+
+    /**
+     * BACK on "Installing…": Android's confirmation went out of sight (e.g. under a second instance of the app), so
+     * the flow is abandoned like a cancelled download: no toast, nothing left behind, snoozed, still in Settings.
+     */
+    @Test fun cancelDuringInstallingEndsTheFlow() = runTest {
+        val u = offered(57)
+        installer.gate = CompletableDeferred() // Android never answers
+        u.update()
+        u.step.first { it == Step.Installing }
+        u.cancel()
+        u.settled()
+        assertEquals("the installer's wait was cancelled", 1, installer.cancelledInstalls)
+        assertEquals(emptyList<String>(), dirFiles())
+        assertEquals(emptyList<String>(), toasts)
+        assertEquals(57, u.available.value?.versionCode)
+        u.assertSnoozed(57)
+
+        // The next try installs as usual.
+        installer.gate = null
+        u.update()
+        u.settled()
+        assertEquals(2, installer.installs)
+        assertArrayEquals(source.body, installer.installed.last())
+        assertEquals(1, installer.cancelledInstalls)
+        assertEquals(emptyList<String>(), toasts)
+        assertEquals(emptyList<String>(), dirFiles())
     }
 
     @Test fun declinedAndFailedInstallsToast() = runTest {

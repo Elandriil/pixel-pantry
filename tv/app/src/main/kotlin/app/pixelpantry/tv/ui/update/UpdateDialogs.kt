@@ -84,22 +84,20 @@ private fun FlowDialog(step: Step, updater: AppUpdater) {
             )
         }
         is Step.Downloading -> MessageDialog(title = stringResource(R.string.update_downloading, step.percent), onBack = updater::cancel)
-        Step.Installing -> MessageDialog(title = stringResource(R.string.update_installing), onBack = null)
+        // BACK reaches this only when Android's confirmation is out of sight (it takes BACK itself): leaving beats waiting.
+        Step.Installing -> MessageDialog(title = stringResource(R.string.update_installing), onBack = updater::cancel)
         Step.Idle -> {}
     }
 }
 
-/**
- * A dialog with a message and at most one button, which does what BACK does ([onBack]; null: BACK does nothing,
- * as while Android's installer has the file). Framed like [ConfirmDialog].
- */
+/** A dialog with a message and at most one button, which does what BACK does ([onBack]). Framed like [ConfirmDialog]. */
 @Composable
-private fun MessageDialog(title: String, onBack: (() -> Unit)?, body: String? = null, button: String? = null) {
+private fun MessageDialog(title: String, onBack: () -> Unit, body: String? = null, button: String? = null) {
     val buttonFocus = remember { FocusRequester() }
     val gate = remember { MenuArmGate() }
     Dialog(
-        onDismissRequest = { onBack?.invoke() },
-        properties = DialogProperties(dismissOnBackPress = onBack != null, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+        onDismissRequest = onBack,
+        properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
     ) {
         Box(Modifier.fillMaxSize().menuArmGate(gate), contentAlignment = Alignment.Center) {
             Surface(
@@ -112,12 +110,12 @@ private fun MessageDialog(title: String, onBack: (() -> Unit)?, body: String? = 
                     if (body != null) {
                         Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (button != null && onBack != null) {
+                    if (button != null) {
                         Row(Modifier.padding(top = 8.dp)) { FocusableButton(button, onBack, focusRequester = buttonFocus) }
                     }
                 }
             }
         }
     }
-    if (button != null && onBack != null) LaunchedEffect(Unit) { runCatching { buttonFocus.requestFocus() } }
+    if (button != null) LaunchedEffect(Unit) { runCatching { buttonFocus.requestFocus() } }
 }
