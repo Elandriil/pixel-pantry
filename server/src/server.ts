@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { ensureAuth, loadConfig, saveConfig, type Config } from "./config";
 import { openDb } from "./db/db";
 import { trashPaths } from "./fs/trash";
+import { TvPresence } from "./http/auth";
 import type { Deps } from "./http/deps";
 import { probeFile } from "./library/probe";
 import { Repo } from "./library/repo";
@@ -65,6 +66,7 @@ export function buildDeps(opts: {
     os,
     images,
     log,
+    presence: new TvPresence(),
     trash: (paths) => trashPaths(paths),
     now: Date.now,
     quit: () => opts.quit(),

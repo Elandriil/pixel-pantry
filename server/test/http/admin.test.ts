@@ -407,3 +407,19 @@ test("setup/done latches: nothing sets it back", async () => {
   expect((await request(app, "/admin/api/pairing/reset", { method: "POST" }, LOCAL)).status).toBe(200);
   expect((await status()).setupDone).toBe(true);
 });
+
+test("status says whether a TV has paired and when it was last seen", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const status = async () => (await request(app, "/admin/api/status", undefined, LOCAL)).json;
+  expect(await status()).toMatchObject({ tvPaired: false, tvLastSeenAt: null });
+
+  const pair = await request(app, "/api/pair", { ...json("POST", { pin: "123456" }), headers: { "Content-Type": "application/json", Authorization: "" } });
+  expect(pair.status).toBe(200);
+  expect(await status()).toMatchObject({ tvPaired: true, tvLastSeenAt: null });
+  expect((await request(app, "/api/home")).status).toBe(200);
+  expect(await status()).toMatchObject({ tvPaired: true, tvLastSeenAt: 1_700_000_000_000 });
+
+  expect((await request(app, "/admin/api/pairing/reset", { method: "POST" }, LOCAL)).status).toBe(200);
+  expect(await status()).toMatchObject({ tvPaired: false, tvLastSeenAt: null });
+});

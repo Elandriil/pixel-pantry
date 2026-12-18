@@ -114,10 +114,51 @@ test("the config API never shows the token and never accepts auth changes", asyn
   const put = await request(
     app,
     "/admin/api/config",
-    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ auth: { clientToken: "x", pairingPin: "1" }, port: 8766 }) },
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ auth: { clientToken: "x", pairingPin: "1", pairedAt: 5 }, port: 8766 }) },
     LOCAL,
   );
   expect(put.status).toBe(200);
-  expect(deps.config().auth).toEqual({ serverId: TEST_SERVER_ID, pairingPin: TEST_PIN, clientToken: TEST_TOKEN });
+  expect(deps.config().auth).toEqual({ serverId: TEST_SERVER_ID, pairingPin: TEST_PIN, clientToken: TEST_TOKEN, pairedAt: null });
   expect(deps.config().port).toBe(8766);
+});
+
+test("a successful pair records when it happened", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  expect(deps.config().auth.pairedAt).toBeNull();
+  expect((await request(app, "/api/pair", json({ pin: "654321" }))).status).toBe(403);
+  expect(deps.config().auth.pairedAt).toBeNull();
+  expect((await request(app, "/api/pair", json({ pin: TEST_PIN }))).status).toBe(200);
+  expect(deps.config().auth.pairedAt).toBe(NOW);
+});
+
+test("an authenticated request marks the TV as seen, and as paired on a config from before pairedAt", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  // neither a refused request nor the public server check counts as a TV being there
+  expect((await request(app, "/api/home", { headers: { Authorization: "" } })).status).toBe(401);
+  expect((await request(app, "/api/info", { headers: { Authorization: "" } })).status).toBe(200);
+  expect(deps.presence.lastSeenAt).toBeNull();
+  expect(deps.config().auth.pairedAt).toBeNull();
+
+  expect((await request(app, "/api/home")).status).toBe(200);
+  expect(deps.presence.lastSeenAt).toBe(NOW);
+  expect(deps.config().auth.pairedAt).toBe(NOW);
+
+  deps.setNow(NOW + 5000);
+  expect((await request(app, "/api/home")).status).toBe(200);
+  expect(deps.presence.lastSeenAt).toBe(NOW + 5000);
+  expect(deps.config().auth.pairedAt).toBe(NOW);
+});
+
+test("a config that cannot be saved does not fail the TV's request", async () => {
+  const deps = makeDeps({
+    saveConfig: () => {
+      throw new Error("disk full");
+    },
+  });
+  const app = buildApp(deps);
+  expect((await request(app, "/api/home")).status).toBe(200);
+  expect(deps.presence.lastSeenAt).toBe(NOW);
+  expect(deps.config().auth.pairedAt).toBeNull();
 });

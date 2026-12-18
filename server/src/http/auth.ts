@@ -23,6 +23,19 @@ export function secretEquals(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** When a paired TV last made a request. In memory only: it starts empty after every server start. */
+export class TvPresence {
+  lastSeenAt: number | null = null;
+
+  seen(at: number): void {
+    this.lastSeenAt = at;
+  }
+
+  reset(): void {
+    this.lastSeenAt = null;
+  }
+}
+
 /** Unauthenticated routes: the server check used by discovery, and pairing itself. */
 const isPublic = (method: string, path: string): boolean =>
   (method === "GET" && path === "/api/info") || (method === "POST" && path === "/api/pair");
@@ -42,6 +55,17 @@ export function apiGuard(deps: Deps): MiddlewareHandler {
     const presented = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
     if (!token || !presented || !secretEquals(presented, token)) {
       return c.json({ error: "Pairing required" }, 401, { "WWW-Authenticate": "Bearer" });
+    }
+    const now = deps.now();
+    deps.presence.seen(now);
+    // A TV that paired before `pairedAt` existed holds the token already: its first request records it.
+    const cfg = deps.config();
+    if (cfg.auth.pairedAt === null) {
+      try {
+        deps.saveConfig({ ...cfg, auth: { ...cfg.auth, pairedAt: now } });
+      } catch (err) {
+        deps.log.warn("could not record the TV pairing", { error: err instanceof Error ? err.message : String(err) });
+      }
     }
     await next();
   };
@@ -88,6 +112,7 @@ export function pairRoutes(deps: Deps): Hono {
     }
     gate.succeeded();
     deps.log.info("TV paired");
+    deps.saveConfig({ ...deps.config(), auth: { ...auth, pairedAt: deps.now() } });
     return c.json({ token: auth.clientToken, serverId: auth.serverId });
   });
 

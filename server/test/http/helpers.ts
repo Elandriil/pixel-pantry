@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { join } from "node:path";
 import { DEFAULT_CONFIG, type Config } from "../../src/config";
 import { openDb } from "../../src/db/db";
+import { TvPresence } from "../../src/http/auth";
 import type { Deps } from "../../src/http/deps";
 import { Repo } from "../../src/library/repo";
 import { Scanner } from "../../src/library/scanner";
@@ -46,7 +47,7 @@ export function makeDeps(overrides: Partial<Deps> = {}): TestDeps {
   let cfg: Config = {
     ...DEFAULT_CONFIG,
     libraries: legacyLibraries(mediaRoot),
-    auth: { serverId: TEST_SERVER_ID, pairingPin: TEST_PIN, clientToken: TEST_TOKEN },
+    auth: { serverId: TEST_SERVER_ID, pairingPin: TEST_PIN, clientToken: TEST_TOKEN, pairedAt: null },
   };
   let clock = NOW;
   let quits = 0;
@@ -70,6 +71,7 @@ export function makeDeps(overrides: Partial<Deps> = {}): TestDeps {
     os: new OsClient({ apiKey: "", username: "", password: "", fetchFn: noNetwork }),
     images: new ImageStore({ dir: join(dir, "images"), fetchFn: noNetwork }),
     log,
+    presence: new TvPresence(),
     trash: async (paths) => {
       trashed.push(paths);
     },

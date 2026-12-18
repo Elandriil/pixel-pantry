@@ -13,11 +13,13 @@ export interface Library {
  * What the TV app pairs with. `serverId` names this installation (the TV checks it before sending its token),
  * `pairingPin` is shown on the admin page and typed once on the TV, `clientToken` is what a paired TV sends on
  * every API request. All three are generated on first start; `newPairing` rotates the pin and token.
+ * `pairedAt` is when a TV last paired with the current pin (epoch ms), null while none has.
  */
 export interface AuthConfig {
   serverId: string;
   pairingPin: string;
   clientToken: string;
+  pairedAt: number | null;
 }
 
 export interface Config {
@@ -40,7 +42,7 @@ export const DEFAULT_CONFIG: Config = {
   opensubtitles: { apiKey: "", username: "", password: "" },
   startWithWindows: true,
   setupDone: false,
-  auth: { serverId: "", pairingPin: "", clientToken: "" },
+  auth: { serverId: "", pairingPin: "", clientToken: "", pairedAt: null },
 };
 
 export const isCategory = (v: unknown): v is Category => typeof v === "string" && (CATEGORIES as string[]).includes(v);
@@ -79,7 +81,7 @@ export function ensureAuth(c: Config): { config: Config; changed: boolean } {
 
 /** A fresh pin and token: every TV paired so far has to pair again. The server id stays. */
 export function newPairing(c: Config): Config {
-  return { ...c, auth: { serverId: c.auth.serverId, pairingPin: newPairingPin(), clientToken: hex(32) } };
+  return { ...c, auth: { serverId: c.auth.serverId, pairingPin: newPairingPin(), clientToken: hex(32), pairedAt: null } };
 }
 
 /**
@@ -134,6 +136,7 @@ export function loadConfig(path: string, exists: (p: string) => boolean = exists
       serverId: str(auth.serverId, ""),
       pairingPin: str(auth.pairingPin, ""),
       clientToken: str(auth.clientToken, ""),
+      pairedAt: typeof auth.pairedAt === "number" ? auth.pairedAt : null,
     },
   };
 }

@@ -6,6 +6,7 @@ import type { Logger } from "../log";
 import type { ImageStore } from "../metadata/images";
 import type { TmdbClient } from "../metadata/tmdb";
 import type { OsClient } from "../subtitles/opensubtitles";
+import type { TvPresence } from "./auth";
 
 /** Everything the HTTP layer needs, injected so tests can swap in fakes. */
 export interface Deps {
@@ -18,6 +19,7 @@ export interface Deps {
   os: OsClient;
   images: ImageStore;
   log: Logger;
+  presence: TvPresence;
   trash: (paths: string[]) => Promise<void>;
   now: () => number;
   quit: () => void;

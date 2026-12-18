@@ -122,9 +122,9 @@ test("newPairing replaces both the pin and the token (every paired TV must pair 
 test("loadConfig reads auth from the file and defaults missing auth fields to empty strings", () => {
   const p = join(tmpDir(), "config.json");
   writeFileSync(p, JSON.stringify({ auth: { serverId: "s", pairingPin: "123456", clientToken: "t" } }));
-  expect(loadConfig(p).auth).toEqual({ serverId: "s", pairingPin: "123456", clientToken: "t" });
+  expect(loadConfig(p).auth).toEqual({ serverId: "s", pairingPin: "123456", clientToken: "t", pairedAt: null });
   writeFileSync(p, JSON.stringify({ auth: { serverId: 5 } }));
-  expect(loadConfig(p).auth).toEqual({ serverId: "", pairingPin: "", clientToken: "" });
+  expect(loadConfig(p).auth).toEqual({ serverId: "", pairingPin: "", clientToken: "", pairedAt: null });
 });
 
 test("setupDone is read from the file; without it, a config with a library folder counts as done", () => {
@@ -143,4 +143,20 @@ test("setupDone is read from the file; without it, a config with a library folde
     expect([JSON.stringify(content), loadConfig(p).setupDone]).toEqual([JSON.stringify(content), expected]);
   }
   expect(DEFAULT_CONFIG.setupDone).toBe(false);
+});
+
+test("pairedAt is read as a number, defaults to null, and a new pairing clears it", () => {
+  const p = join(tmpDir(), "config.json");
+  const auth = { serverId: "s", pairingPin: "123456", clientToken: "t" };
+  writeFileSync(p, JSON.stringify({ auth: { ...auth, pairedAt: 1_700_000_000_000 } }));
+  const paired = loadConfig(p);
+  expect(paired.auth.pairedAt).toBe(1_700_000_000_000);
+  writeFileSync(p, JSON.stringify({ auth: { ...auth, pairedAt: "yesterday" } }));
+  expect(loadConfig(p).auth.pairedAt).toBeNull();
+  expect(DEFAULT_CONFIG.auth.pairedAt).toBeNull();
+  // filling a missing pin does not forget that a TV paired; a new pairing does
+  const refilled = ensureAuth({ ...paired, auth: { ...paired.auth, pairingPin: "" } });
+  expect(refilled.config.auth.pairedAt).toBe(1_700_000_000_000);
+  expect(ensureAuth(paired).config.auth.pairedAt).toBe(1_700_000_000_000);
+  expect(newPairing(paired).auth.pairedAt).toBeNull();
 });

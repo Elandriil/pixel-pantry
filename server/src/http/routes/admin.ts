@@ -166,6 +166,8 @@ export function adminRoutes(deps: Deps): Hono<Env> {
       },
       lastScanError: scan.lastError,
       pairingPin: cfg.auth.pairingPin,
+      tvPaired: cfg.auth.pairedAt !== null,
+      tvLastSeenAt: deps.presence.lastSeenAt,
       serverId: cfg.auth.serverId,
       tmdbConfigured: cfg.tmdbApiKey !== "",
       opensubtitlesConfigured: cfg.opensubtitles.apiKey !== "",
@@ -196,6 +198,7 @@ export function adminRoutes(deps: Deps): Hono<Env> {
   r.post("/admin/api/pairing/reset", (c) => {
     const next = newPairing(deps.config());
     deps.saveConfig(next);
+    deps.presence.reset();
     deps.log.info("pairing reset: all TVs must pair again");
     return c.json({ pairingPin: next.auth.pairingPin });
   });
