@@ -180,6 +180,10 @@ data class InfoResponse(val name: String, val version: String, val serverId: Str
 @Serializable
 data class PairResponse(val token: String, val serverId: String)
 
+/** `GET /api/app`: the TV app this server carries. [sha256] is lowercase hex; [url] is relative to the server. */
+@Serializable
+data class AppInfo(val versionCode: Int, val versionName: String, val size: Long, val sha256: String, val url: String)
+
 @Serializable
 data class Settings(
     val skipBackSeconds: Int,

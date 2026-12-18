@@ -1,6 +1,10 @@
 package app.pixelpantry.tv.api
 
 import app.pixelpantry.tv.ui.components.isUnreachable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +16,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,9 +25,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class ApiClientTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private lateinit var server: MockWebServer
     private lateinit var client: ApiClient
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
@@ -257,5 +268,85 @@ class ApiClientTest {
             assertEquals(403, e.status)
             assertEquals("Wrong PIN", e.message)
         }
+    }
+
+    // App update (server contract: `GET /api/app`, `GET /api/app/apk`)
+
+    private val appJson = """{"versionCode":57,"versionName":"0.1.57","size":3,"sha256":"abc","url":"/api/app/apk"}"""
+
+    @Test fun appInfoParsesTheServersApp() = runTest {
+        client.token = "tok"
+        reply(appJson)
+        assertEquals(AppInfo(57, "0.1.57", 3, "abc", "/api/app/apk"), client.appInfo())
+        val req = server.takeRequest()
+        assertEquals("/api/app", req.path)
+        assertEquals("Bearer tok", req.getHeader("Authorization"))
+    }
+
+    @Test fun appInfoOfAServerWithoutAnAppIsNull() = runTest {
+        reply("""{"error":"Not found"}""", 404)
+        assertNull(client.appInfo())
+    }
+
+    @Test fun appInfoServerErrorThrows() = runTest {
+        reply("""{"error":"boom"}""", 500)
+        try {
+            client.appInfo()
+            fail("expected ApiException")
+        } catch (e: ApiException) {
+            assertEquals(500, e.status)
+        }
+    }
+
+    @Test fun downloadWritesTheBodyWithProgressAndTheToken() = runTest {
+        client.token = "tok"
+        val bytes = ByteArray(200_000) { (it * 31).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(bytes)))
+        val dest = File(tmp.root, "a.apk")
+        val progress = mutableListOf<Long>()
+        client.download("/api/app/apk", dest) { progress += it }
+        assertTrue(bytes.contentEquals(dest.readBytes()))
+        assertEquals(bytes.size.toLong(), progress.last())
+        assertEquals(progress.sorted(), progress)
+        val req = server.takeRequest()
+        assertEquals("/api/app/apk", req.path)
+        assertEquals("Bearer tok", req.getHeader("Authorization"))
+    }
+
+    @Test fun downloadOfAMissingAppThrows404() = runTest {
+        reply("""{"error":"Not found"}""", 404)
+        try {
+            client.download("/api/app/apk", File(tmp.root, "a.apk")) {}
+            fail("expected ApiException")
+        } catch (e: ApiException) {
+            assertEquals(404, e.status)
+        }
+    }
+
+    @Test fun downloadOfADroppedConnectionIsUnreachable() = runTest {
+        server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(200_000)))
+            .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        try {
+            client.download("/api/app/apk", File(tmp.root, "a.apk")) {}
+            fail("expected ApiException")
+        } catch (e: ApiException) {
+            assertEquals(0, e.status)
+        }
+    }
+
+    @Test fun cancellingADownloadStopsTheTransfer() = runTest {
+        // 1 KB arrives, then the server stalls with the rest announced: only cancelling the call ends the read
+        // (OkHttpClient()'s read timeout is 10 s).
+        server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(1024))).setHeader("Content-Length", 10_000_000))
+        val firstBytes = CompletableDeferred<Unit>()
+        val download = launch(Dispatchers.Default) {
+            client.download("/api/app/apk", File(tmp.root, "a.apk")) { firstBytes.complete(Unit) }
+        }
+        firstBytes.await()
+        val started = System.nanoTime()
+        download.cancelAndJoin() // an ApiException instead of the cancellation would fail this test's scope
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("cancel took $tookMs ms", tookMs < 3_000)
+        assertTrue(download.isCancelled)
     }
 }

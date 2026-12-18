@@ -1,6 +1,13 @@
 package app.pixelpantry.tv.api
 
+import app.pixelpantry.tv.update.UpdateSource
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -11,16 +18,20 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.buffer
+import okio.sink
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class ApiClient(private val http: OkHttpClient, private val json: Json) {
+class ApiClient(private val http: OkHttpClient, private val json: Json) : UpdateSource {
     @Volatile var baseUrl: String = ""
 
     /** The paired TV's token, sent as `Authorization: Bearer` on every call to [baseUrl]; null before pairing. */
@@ -108,6 +119,66 @@ class ApiClient(private val http: OkHttpClient, private val json: Json) {
 
     suspend fun scan(): ScanStatus = send<ScanEnvelope>("POST", "/api/scan").status
     suspend fun scanStatus(): ScanStatus = get("/api/scan/status")
+
+    /** `GET /api/app`; null when this server carries no app (404). */
+    override suspend fun appInfo(): AppInfo? = try {
+        get<AppInfo>("/api/app")
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /**
+     * Streams the body of [url] (a server path, e.g. `/api/app/apk`) into [dest] without holding it in memory.
+     * Cancelling the caller cancels the HTTP call itself: a read blocked on a silent server ends at once.
+     */
+    override suspend fun download(url: String, dest: File, onProgress: (Long) -> Unit) {
+        val request = try {
+            Request.Builder().url(resolve(url)).authorized().build()
+        } catch (e: IllegalArgumentException) {
+            throw ApiException(0, "Cannot reach $baseUrl")
+        }
+        val call = http.newCall(request)
+        coroutineScope {
+            // A blocking OkHttp read never notices the coroutine being cancelled; this child turns that into call.cancel().
+            val canceller = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    call.cancel()
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) { transfer(call, dest, onProgress) }
+            } finally {
+                canceller.cancel()
+            }
+        }
+    }
+
+    private suspend fun transfer(call: Call, dest: File, onProgress: (Long) -> Unit) {
+        try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw ApiException(resp.code, errorMessage(resp.body?.string().orEmpty(), resp.message, resp.code))
+                }
+                val source = resp.body?.source() ?: throw ApiException(-1, "Unexpected response from $baseUrl")
+                dest.sink().buffer().use { sink ->
+                    var written = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = source.read(sink.buffer, 64 * 1024L)
+                        if (n == -1L) break
+                        sink.emit()
+                        written += n
+                        onProgress(written)
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive() // the IOException of a cancelled call is a cancellation, not a lost server
+            throw ApiException(0, "Cannot reach $baseUrl")
+        }
+    }
 
     @Serializable
     private data class ScanEnvelope(val status: ScanStatus)
