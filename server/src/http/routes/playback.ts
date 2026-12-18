@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { stat } from "node:fs/promises";
 import { libraryFilePath } from "../../config";
 import type { FileRow } from "../../library/repo";
-import { pickedLanguage } from "../../playback/audio";
+import { pickedLanguage, trackLanguage } from "../../playback/audio";
 import { listHistory, stats } from "../../playback/history";
 import { reportProgress, setSeasonWatched, setShowWatched, setTrackChoice, setWatched } from "../../playback/progress";
 import { pickOf } from "../../playback/subtitle";
@@ -137,9 +137,13 @@ export function playbackRoutes(deps: Deps): Hono {
     const b = await jsonBody(c);
     if (!isChoice(b.subtitle) || !isChoice(b.audio)) throw new HttpError(400, "subtitle and audio must be strings or null");
     // An audio pick on an episode sets its language for the whole show; read before the choice below is stored.
+    // A save of the audio alone is a pick. One that carries the subtitle too may only repeat the track that
+    // plays, which the server can but guess (`pickedLanguage`).
     if (typeof b.audio === "string" && item.show_id !== null) {
       const audio = audioOf(deps, item, liveFiles(deps.repo.filesForItem(item.id))[0]);
-      const language = pickedLanguage(audio.tracks, audio.choice, b.audio);
+      const language = b.subtitle === undefined
+        ? trackLanguage(audio.tracks, b.audio)
+        : pickedLanguage(audio.tracks, audio.choice, b.audio);
       if (language !== null) deps.repo.setShowAudioLanguage(item.show_id, language);
     }
     // A subtitle pick on an episode (a track, or off) is the show's pick from then on. Only a save of the

@@ -405,3 +405,18 @@ test("a movie's subtitle pick touches no other item", async () => {
   expect(await subtitleChoice(app, a)).toBe("embedded:2");
   expect(await subtitleChoice(app, b)).toBeNull();
 });
+
+// --- an audio pick of the file's default track, while the player plays another one ---
+
+test("picking the file's default-flagged track sets the show's language when the save carries the audio alone", async () => {
+  const { deps, app } = setup();
+  const s = seedShow(deps.repo, { title: "Mushishi", category: "anime", seasons: [[1, 2]] });
+  const [ep1, ep2] = s.itemIds[0] as [number, number];
+  // Japanese carries the default flag, but the player starts in English (it follows the TV's language, not
+  // the flag), so nothing tells the server that English is what plays.
+  for (const id of [ep1, ep2]) setAudio(deps, id, [[1, "jpn", true], [2, "eng"]]);
+
+  await request(app, `/api/items/${ep1}/tracks`, post({ audio: "audio:1" }));
+
+  expect((await request(app, `/api/items/${ep2}`)).json.audioChoice).toBe("audio:1");
+});

@@ -312,7 +312,9 @@ JSON over HTTP. Rough resource list; the builder designs the details:
   so resuming later restores it.
 - An audio pick on an episode also sets that track's language for the whole
   show: every other episode starts in it when its file has a track of that
-  language (added 2026-11-17).
+  language (added 2026-11-17). The TV saves the audio pick alone and the
+  server takes such a save as a pick without guessing which track was
+  playing (2026-12-18: the guess dropped picks of a default-flagged track).
 - A subtitle pick on an episode (a track, or off) is likewise the pick for
   the whole show: every other episode starts with its track of that language
   (the same sort of track, embedded or file, where there are several), or

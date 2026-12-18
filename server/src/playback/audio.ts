@@ -48,11 +48,18 @@ export function audioChoiceFor(tracks: Track[], itemChoice: string | null, showL
   return pick ? `${PREFIX}${pick.index}` : itemChoice;
 }
 
+/** The language a pick of track `picked` sets for the show; null when the track has no language tag. */
+export function trackLanguage(tracks: Track[], picked: string): string | null {
+  return languageKey(trackOf(tracks, picked)?.language);
+}
+
 /**
- * The language a pick of `picked` sets for the show, or null when it sets none: the track has no language tag,
- * or its language is the one that plays anyway (`current`: the choice reported for the item; without one, the
- * file's default track). The second case matters because a client saves both choices together: a subtitle pick
- * repeats the audio track that is playing and must not be taken for an audio pick.
+ * For a save that carries the subtitle choice along (an older TV app sends both on every save, so the audio id
+ * may only repeat what plays): the language `picked` sets for the show, or null when it sets none: the track
+ * has no language tag, or its language is the one taken to play anyway (`current`: the choice reported for the
+ * item; without one, the file's first default-flagged track). That is a guess: a player also goes by the TV's
+ * language and the channel count, and Matroska files often flag every track default, so a real pick of the
+ * guessed track is dropped. A client that saves the audio alone needs no guess (`trackLanguage`).
  */
 export function pickedLanguage(tracks: Track[], current: string | null, picked: string): string | null {
   const lang = languageKey(trackOf(tracks, picked)?.language);
