@@ -103,6 +103,51 @@ const PantryLogic = (() => {
     return value !== "" && value !== MASK;
   }
 
+  /**
+   * The steps that lead to a folder, each with its own full path, for the folder browser's breadcrumb. Knows
+   * Windows drives (`C:\\Media`), network shares (`\\\\nas\\media`, one step: the share) and `/` paths.
+   */
+  function pathCrumbs(path) {
+    if (!path) return [];
+    let root;
+    let rest;
+    let sep = "\\";
+    const share = /^\\\\([^\\]+)\\([^\\]+)\\?(.*)$/.exec(path);
+    const drive = /^([A-Za-z]:)[\\/]?(.*)$/.exec(path);
+    if (share) {
+      const name = "\\\\" + share[1] + "\\" + share[2];
+      root = { name, path: name + "\\" };
+      rest = share[3];
+    } else if (drive) {
+      root = { name: drive[1], path: drive[1] + "\\" };
+      rest = drive[2];
+    } else {
+      sep = "/";
+      root = { name: "/", path: "/" };
+      rest = path;
+    }
+    const crumbs = [root];
+    let current = root.path;
+    for (const part of rest.split(/[\\/]/).filter(Boolean)) {
+      current = current.endsWith(sep) ? current + part : current + sep + part;
+      crumbs.push({ name: part, path: current });
+    }
+    return crumbs;
+  }
+
+  /** The name of the folder a path ends in. */
+  function folderName(path) {
+    const crumbs = pathCrumbs(path);
+    return crumbs.length ? crumbs[crumbs.length - 1].name : "";
+  }
+
+  /** A pasted path, trimmed, without the quotes Explorer's "Copy as path" puts around it. */
+  function cleanPath(value) {
+    const t = String(value).trim();
+    const m = /^"(.*)"$/.exec(t) || /^'(.*)'$/.exec(t);
+    return (m ? m[1] : t).trim();
+  }
+
   return {
     MASK,
     relativeTime,
@@ -118,5 +163,8 @@ const PantryLogic = (() => {
     pathExample,
     logLevel,
     secretChanged,
+    pathCrumbs,
+    folderName,
+    cleanPath,
   };
 })();

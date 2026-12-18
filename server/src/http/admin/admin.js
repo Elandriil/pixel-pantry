@@ -141,6 +141,10 @@ function button(label, onClick, kind = "") {
     } finally {
       delete b.dataset.busy;
       b.disabled = b.dataset.locked === "1";
+      // a disabled button cannot hold focus, so a dialog it opened had nowhere to give focus back to
+      if (document.activeElement === document.body && b.isConnected && !b.disabled && !document.querySelector("dialog[open]")) {
+        b.focus();
+      }
     }
   });
   return b;
@@ -684,6 +688,222 @@ defineView("help", {
     load().then(() => (list.scrollTop = list.scrollHeight));
     const timer = setInterval(load, 5000);
     whileOpen(() => clearInterval(timer));
+  },
+});
+
+// ---------- Library folders ----------
+
+const CATEGORY_LABELS = { tv: "TV shows", anime: "Anime", movies: "Movies" };
+const CATEGORY_CHOICES = [
+  { value: "tv", label: "TV shows", hint: "Series with seasons", title: "Choose your TV shows folder" },
+  { value: "anime", label: "Anime", hint: "Kept apart on the TV", title: "Choose your anime folder" },
+  { value: "movies", label: "Movies", hint: "One film per file", title: "Choose your movies folder" },
+];
+
+/**
+ * The folder browser: walk the computer's folders and choose one. Resolves the chosen folder's full path, or
+ * null when the dialog was closed. Folder names come from the disk and are shown as text.
+ */
+function pickFolder({ title, confirmLabel = "Choose" }) {
+  const d = makeDialog(title);
+  d.dialog.classList.add("folder-dialog");
+  const crumbs = el("nav", { class: "crumbs", attrs: { "aria-label": "Where you are" } });
+  const problem = el("p", { class: "field-error", hidden: true, attrs: { role: "alert" } });
+  const list = el("ul", { class: "folder-list", attrs: { "aria-label": "Folders here" } });
+  const pasted = el("input", {
+    class: "input",
+    type: "text",
+    placeholder: L.pathExample(state.status.platform),
+    attrs: { "aria-label": "Folder path", autocomplete: "off", spellcheck: "false" },
+  });
+  const openPasted = () => {
+    const path = L.cleanPath(pasted.value);
+    if (path) load(path);
+  };
+  pasted.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    // Enter opens the path; it must not also close the dialog
+    e.preventDefault();
+    openPasted();
+  });
+  const pasteRow = el("div", { class: "paste-row", hidden: true }, [pasted, button("Open", openPasted, "secondary")]);
+  const pasteToggle = button(
+    "Or paste a path",
+    () => {
+      pasteRow.hidden = false;
+      pasteToggle.hidden = true;
+      pasted.focus();
+    },
+    "quiet",
+  );
+  const choose = button(confirmLabel, () => d.close(current.path));
+  let current = { path: null, parent: null, folders: [] };
+
+  const draw = () => {
+    const steps = current.path ? L.pathCrumbs(current.path) : [];
+    crumbs.replaceChildren(
+      button("This computer", () => load(null), "quiet"),
+      ...steps.flatMap((step, i) => [
+        el("span", { class: "crumb-sep", text: "›", attrs: { "aria-hidden": "true" } }),
+        i === steps.length - 1
+          ? el("b", { text: step.name, attrs: { "aria-current": "location" } })
+          : button(step.name, () => load(step.path), "quiet"),
+      ]),
+    );
+    list.replaceChildren(
+      ...(current.folders.length
+        ? current.folders.map((f) =>
+            el("li", {}, [el("button", { type: "button", class: "folder-row", text: f.name, on: { click: () => load(f.path) } })]),
+          )
+        : [el("li", { class: "muted folder-empty", text: "No folders inside this one." })]),
+    );
+    choose.textContent = current.path ? confirmLabel + " “" + L.folderName(current.path) + "”" : confirmLabel;
+    lock(choose, current.path === null);
+    // the row or crumb that was clicked is gone now: keep the keyboard inside the dialog, on the new list
+    if (d.dialog.open && !d.dialog.contains(document.activeElement)) {
+      (list.querySelector(".folder-row") || crumbs.querySelector("button")).focus();
+    }
+  };
+
+  /** Lists `path` (null: the starting places). A folder that cannot be opened leaves the list as it was and says why. */
+  async function load(path) {
+    try {
+      current = await api("folders" + (path === null ? "" : "?path=" + encodeURIComponent(path)));
+      problem.hidden = true;
+      draw();
+    } catch (err) {
+      problem.textContent = err.message;
+      problem.hidden = false;
+    }
+  }
+
+  d.body.append(crumbs, problem, list, pasteRow);
+  d.foot.append(el("span", { class: "grow" }, [pasteToggle]), button("Cancel", () => d.close(null), "secondary"), choose);
+  draw();
+  d.open();
+  load(null);
+  return d.result;
+}
+
+/** Asks what kind of things a new folder holds. Resolves one of CATEGORY_CHOICES, or null. */
+function pickCategory() {
+  const d = makeDialog("What's in the folder?");
+  d.body.append(
+    el(
+      "div",
+      { class: "choices" },
+      CATEGORY_CHOICES.map((c) =>
+        el("button", { type: "button", class: "choice", on: { click: () => d.close(c) } }, [
+          el("b", { text: c.label }),
+          el("span", { text: c.hint }),
+        ]),
+      ),
+    ),
+    el("p", { class: "muted small", text: "Each folder holds one kind. The TV app lists TV shows, anime and movies apart." }),
+  );
+  d.foot.append(button("Cancel", () => d.close(null), "secondary"));
+  d.open();
+  return d.result;
+}
+
+/** Saves the whole folder list. Says `done` on success; on failure says why and changes nothing. */
+async function saveLibraries(libraries, done, failed) {
+  try {
+    await api("config", {
+      method: "PUT",
+      body: { libraries: libraries.map((l) => (l.id ? { id: l.id, path: l.path, category: l.category } : { path: l.path, category: l.category })) },
+    });
+    toast(done);
+  } catch (err) {
+    toastError(failed, err);
+  }
+  await refreshStatus();
+}
+
+/**
+ * The list of library folders with Add, Change location and Remove. Every change saves at once.
+ * Only for use inside a view's render (it follows the status while that view is open). `extra`: more buttons
+ * to stand beside "Add a folder".
+ */
+function folderEditor(extra = []) {
+  const list = el("ul", { class: "folder-rows" });
+
+  const add = button("Add a folder", async () => {
+    const category = await pickCategory();
+    if (!category) return;
+    const path = await pickFolder({ title: category.title });
+    if (!path) return;
+    await saveLibraries(
+      [...state.status.libraries, { path, category: category.value }],
+      "Folder added. Checking for new files…",
+      "Couldn't add that folder.",
+    );
+  });
+
+  const row = (lib) => {
+    const others = () => state.status.libraries.filter((l) => l.id !== lib.id);
+    const move = button(
+      "Change location",
+      async () => {
+        const path = await pickFolder({ title: "Where is this folder now?" });
+        if (!path) return;
+        await saveLibraries(
+          state.status.libraries.map((l) => (l.id === lib.id ? { ...l, path } : l)),
+          "Location changed. Checking for new files…",
+          "Couldn't change the location.",
+        );
+      },
+      "quiet",
+    );
+    const remove = button(
+      "Remove",
+      async () => {
+        const yes = await confirmDialog({
+          title: "Remove " + lib.path + "?",
+          body: "The files stay on your disk. They only leave the Pixel Pantry library.",
+          confirmLabel: "Remove",
+          danger: true,
+        });
+        if (yes) await saveLibraries(others(), "Folder removed.", "Couldn't remove that folder.");
+      },
+      "quiet",
+    );
+    return el("li", { class: "folder" + (lib.found ? "" : " missing") }, [
+      el("div", { class: "folder-main" }, [
+        el("span", { class: "folder-path", text: lib.path }),
+        el("span", { class: "folder-kind" }, [
+          CATEGORY_LABELS[lib.category] || lib.category,
+          lib.found ? null : el("span", { class: "danger-text", text: " – can't be found. Is the drive plugged in?" }),
+        ]),
+      ]),
+      el("div", { class: "actions" }, [move, remove]),
+    ]);
+  };
+
+  let drawn = null;
+  const update = () => {
+    const libs = state.status.libraries;
+    // redraw only when the list itself changed, so focus on a row's button survives the status polls
+    const key = JSON.stringify(libs);
+    if (key === drawn) return;
+    drawn = key;
+    list.replaceChildren(
+      ...(libs.length
+        ? libs.map(row)
+        : [el("li", { class: "muted", text: "No folders yet. Add the folder where your shows or movies are." })]),
+    );
+  };
+  update();
+  whileOpen(onStatus(update));
+  return el("div", { class: "folder-editor" }, [list, el("div", { class: "actions" }, [add, ...extra])]);
+}
+
+defineView("folders", {
+  render(container) {
+    container.append(
+      pageHead("Library folders", "Pixel Pantry shows what's in these folders, and nothing else on this computer."),
+      folderEditor([rescanButton()]),
+    );
   },
 });
 

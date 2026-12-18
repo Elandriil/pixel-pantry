@@ -133,3 +133,41 @@ test("secretChanged is false for an empty field and for the mask", () => {
   expect(L.secretChanged("••••")).toBe(false);
   expect(L.secretChanged("new-key")).toBe(true);
 });
+
+test("pathCrumbs splits a folder path into the steps that lead to it", () => {
+  expect(L.pathCrumbs("C:\\Media\\TV")).toEqual([
+    { name: "C:", path: "C:\\" },
+    { name: "Media", path: "C:\\Media" },
+    { name: "TV", path: "C:\\Media\\TV" },
+  ]);
+  expect(L.pathCrumbs("C:\\")).toEqual([{ name: "C:", path: "C:\\" }]);
+  expect(L.pathCrumbs("/Users/you/Movies")).toEqual([
+    { name: "/", path: "/" },
+    { name: "Users", path: "/Users" },
+    { name: "you", path: "/Users/you" },
+    { name: "Movies", path: "/Users/you/Movies" },
+  ]);
+  expect(L.pathCrumbs("/")).toEqual([{ name: "/", path: "/" }]);
+  // a network share is one step: the server and the share cannot be opened apart
+  expect(L.pathCrumbs("\\\\nas\\media\\tv")).toEqual([
+    { name: "\\\\nas\\media", path: "\\\\nas\\media\\" },
+    { name: "tv", path: "\\\\nas\\media\\tv" },
+  ]);
+  expect(L.pathCrumbs("\\\\nas\\media\\")).toEqual([{ name: "\\\\nas\\media", path: "\\\\nas\\media\\" }]);
+  expect(L.pathCrumbs("")).toEqual([]);
+});
+
+test("folderName is the last step of a path", () => {
+  expect(L.folderName("C:\\Media\\TV")).toBe("TV");
+  expect(L.folderName("C:\\")).toBe("C:");
+  expect(L.folderName("/Users/you/Tom & <b>Jerry<b>")).toBe("Tom & <b>Jerry<b>");
+  expect(L.folderName("/")).toBe("/");
+});
+
+test("cleanPath trims a pasted path and drops one pair of quotes around it", () => {
+  expect(L.cleanPath('  "D:\\October Movies"  ')).toBe("D:\\October Movies");
+  expect(L.cleanPath("'/Users/you/My Films'")).toBe("/Users/you/My Films");
+  expect(L.cleanPath(" /plain/path ")).toBe("/plain/path");
+  expect(L.cleanPath('"unbalanced')).toBe('"unbalanced');
+  expect(L.cleanPath("")).toBe("");
+});
