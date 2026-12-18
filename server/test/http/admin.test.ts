@@ -373,14 +373,6 @@ test("GET / redirects to /admin", async () => {
   expect(res.headers.get("Location")).toBe("/admin");
 });
 
-test("GET /admin serves the admin page", async () => {
-  const app = buildApp(makeDeps());
-  const res = await app.request("/admin", undefined, LOCAL);
-  expect(res.status).toBe(200);
-  expect(res.headers.get("Content-Type")).toContain("text/html");
-  expect(await res.text()).toContain("Pixel Pantry");
-});
-
 test("setup/done latches: nothing sets it back", async () => {
   const deps = makeDeps();
   spyOn(deps.scanner, "scan").mockImplementation(() => idleStatus(deps.scanner));
@@ -489,9 +481,9 @@ test("folders lists a folder for the browser and answers 400 with a readable rea
 const ADMIN_DIR = join(import.meta.dir, "../../src/http/admin");
 const PLACEHOLDERS = ["/*ADMIN_CSS*/", "/*ADMIN_LOGIC*/", "/*ADMIN_JS*/"];
 
-test("GET /admin/new serves the new page as one document", async () => {
+test("GET /admin serves the admin page as one document", async () => {
   const app = buildApp(makeDeps());
-  const res = await app.request("/admin/new", undefined, LOCAL);
+  const res = await app.request("/admin", undefined, LOCAL);
   expect(res.status).toBe(200);
   expect(res.headers.get("Content-Type")).toContain("text/html");
   const body = await res.text();
@@ -500,7 +492,12 @@ test("GET /admin/new serves the new page as one document", async () => {
   for (const p of PLACEHOLDERS) expect(body).not.toContain(p);
   expect(body).not.toContain("<link");
   expect(body).not.toMatch(/<script[^>]*\ssrc=/i);
-  expect((await app.request("/admin/new", undefined, { remoteAddr: "192.168.1.20" })).status).toBe(403);
+  expect((await app.request("/admin", undefined, { remoteAddr: "192.168.1.20" })).status).toBe(403);
+});
+
+test("/admin/new is gone", async () => {
+  const app = buildApp(makeDeps());
+  expect((await app.request("/admin/new", undefined, LOCAL)).status).toBe(404);
 });
 
 test("the page's script never builds markup from text or opens browser dialogs", () => {

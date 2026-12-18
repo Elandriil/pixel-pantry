@@ -204,6 +204,9 @@ A single process that does five things.
 
 ### Admin page (served by the server at `http://localhost:<port>`)
 
+The page as it is now (its views, first-run setup and wording) is described in
+`2026-12-18-admin-redesign-design.md`; the list below is the original outline.
+
 - Status: server running, LAN address and port the TV should see, last scan
   time, scan in progress + progress, number of items per category.
 - Settings: library folders (path + type, add/remove), port, TMDB API key,

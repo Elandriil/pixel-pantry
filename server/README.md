@@ -11,7 +11,7 @@ bun test             # full test suite
 bunx tsc --noEmit    # type check
 ```
 
-Layout: `src/` (server code: `http/`, `library/`, `metadata/`, `subtitles/`, `playback/`, `db/`, `fs/`), `src/http/admin/index.html` (admin page, embedded in the exe), `test/`, `scripts/` (packaging).
+Layout: `src/` (server code: `http/`, `library/`, `metadata/`, `subtitles/`, `playback/`, `db/`, `fs/`), `src/http/admin/` (`index.html`, `admin.css`, `logic.js`, `admin.js`: the admin page, embedded in the exe and served as one document), `test/`, `scripts/` (packaging).
 
 Notes for the TV client (progress reporting, URLs, subtitle ids, address check): `docs/tv-client-notes.md`.
 
@@ -50,10 +50,10 @@ then unzip `PixelPantry-win.zip`. To update later: `git pull` in that folder (th
 
 1. Double-click `Start Pixel Pantry.vbs` (hides the console window; double-clicking `PixelPantry.exe` directly also works but shows a console window). SmartScreen: "More info" then "Run anyway". From then on it starts with Windows by itself ("Start with Windows" in the admin settings, on by default: a `Pixel Pantry` value in `HKCU\...\Run` pointing at the .vbs, refreshed at every start, so moving the folder is fine).
 2. Allow it through Windows Firewall on **private** networks when prompted.
-3. Open `http://localhost:8765/admin`.
-4. Add the library folders (each with its type: TV shows, Anime or Movies; e.g. `D:\Media\tv`, `D:\Media\movies`, `D:\October movies`) and a TMDB key (free account at themoviedb.org, Settings, API; paste the "API Read Access Token" or v3 key).
+3. Open `http://localhost:8765/admin`. The first time it opens on Setup, which walks through the steps below; each of them is also in the menu, for later.
+4. Add the library folders (each with its type: TV shows, Anime or Movies; e.g. `D:\Media\tv`, `D:\Media\movies`, `D:\October movies`) and a TMDB key (free account at themoviedb.org, Settings, API; paste the "API Read Access Token" or v3 key; "Check and save" tests the key before it is saved).
 5. Optional: OpenSubtitles account (opensubtitles.com, API consumer key plus username and password).
-6. Click "Rescan now". The TV app finds the server automatically and asks once for the **TV pairing PIN** shown in the Status section; "Reset pairing" gives a new PIN and disconnects every TV.
+6. The TV app finds the server automatically and asks once for the **TV code** shown in Setup and on Home; "Get a new code" on Home makes a new one and disconnects every TV. Adding a folder starts a check for new files by itself; "Check for new files" on Home starts one by hand.
 
 ## Security model
 
