@@ -49,6 +49,8 @@ class AppUpdater(
     private val scope: CoroutineScope,
     private val toast: (String) -> Unit,
     private val strings: Strings,
+    /** A failed check, or an installer that threw: for logcat, never shown. */
+    private val log: (message: String, error: Throwable) -> Unit = { _, _ -> },
 ) {
     data class Strings(
         val downloadFailed: (reason: String) -> String,
@@ -88,7 +90,7 @@ class AppUpdater(
     /** The versionCode "Later" was pressed for (or an update of it ended without installing), and when. In memory only: a new process asks again. */
     private var snoozed: Pair<Int, Long>? = null
 
-    /** Never throws, never toasts. Clears stale downloads first when no flow is running. */
+    /** Never throws, never toasts (a failure goes to [log]). Clears stale downloads first when no flow is running. */
     suspend fun check() {
         synchronized(lock) {
             if (_step.value == Step.Idle) dir.listFiles()?.forEach { it.deleteRecursively() }
@@ -98,7 +100,9 @@ class AppUpdater(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return // unreachable, not paired, an older server, an unparsable answer: the last offer stands
+            // Unreachable, not paired, an unparsable answer: the last offer stands. (No app at all is a null answer.)
+            log("Update check failed: ${e.message}", e)
+            return
         }
         _available.value = info?.takeIf { it.versionCode > installed.versionCode }
         updatePrompt()
@@ -227,6 +231,7 @@ class AppUpdater(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            log("Installing ${target.versionName} failed: ${e.message}", e)
             InstallResult.Failed(e.message ?: e.toString())
         }
         when (result) {

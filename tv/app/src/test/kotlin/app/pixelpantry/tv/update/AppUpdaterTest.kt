@@ -15,6 +15,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +63,8 @@ private class FakeInstaller : ApkInstaller {
     var result: InstallResult = InstallResult.Done
     /** When set, an install waits on it after recording the file. */
     var gate: CompletableDeferred<Unit>? = null
+    /** Thrown by [install] (after recording the file) instead of answering. */
+    var failure: Exception? = null
 
     override fun canInstall() = allowed
 
@@ -74,6 +77,7 @@ private class FakeInstaller : ApkInstaller {
         installs++
         installed += apk.readBytes()
         gate?.await()
+        failure?.let { throw it }
         return result
     }
 }
@@ -85,6 +89,8 @@ class AppUpdaterTest {
     private val source = FakeSource()
     private val installer = FakeInstaller()
     private val toasts = mutableListOf<String>()
+    /** What the updater logged: message and error. */
+    private val logs = mutableListOf<Pair<String, Throwable>>()
     private var now = 5_000_000L
     private val strings = AppUpdater.Strings(
         downloadFailed = { "Download failed: $it" },
@@ -96,7 +102,7 @@ class AppUpdaterTest {
 
     private fun TestScope.updater() = AppUpdater(
         source, installer, Installed(52, "0.1.52"), dir, clock = { now }, scope = backgroundScope,
-        toast = { toasts += it }, strings = strings,
+        toast = { toasts += it }, strings = strings, log = { message, error -> logs += message to error },
     )
 
     private fun sha256(bytes: ByteArray) =
@@ -152,15 +158,19 @@ class AppUpdaterTest {
         val u = updater()
         for (failure in listOf(ApiException(0, "Cannot reach x"), ApiException(401, "Not paired"), ApiException(-1, "Unexpected response from x"))) {
             source.checkFailure = failure
+            val logged = logs.size
             u.check()
             assertNull(u.available.value)
             assertNull(u.prompt.value)
+            assertEquals("a failed check is logged once", logged + 1, logs.size)
+            assertSame(failure, logs.last().second)
         }
         source.checkFailure = null
         source.info = null
         u.check()
         assertNull(u.available.value)
         assertNull(u.prompt.value)
+        assertEquals("a server without an app is not a failure", 3, logs.size)
         assertEquals(emptyList<String>(), toasts)
     }
 
@@ -363,6 +373,19 @@ class AppUpdaterTest {
         source.info = info(58)
         u.check()
         assertEquals(58, u.prompt.value?.versionCode)
+    }
+
+    @Test fun anInstallerExceptionIsLoggedAndAFailedInstall() = runTest {
+        val u = offered(57)
+        val boom = IllegalStateException("session lost")
+        installer.failure = boom
+        u.update()
+        u.settled()
+        assertEquals(listOf(strings.installFailed("session lost")), toasts)
+        assertEquals(1, logs.size)
+        assertSame(boom, logs.single().second)
+        assertEquals(Step.Idle, u.step.value)
+        assertEquals(emptyList<String>(), dirFiles())
     }
 
     @Test fun staleDownloadsAreDeletedByACheck() = runTest {
