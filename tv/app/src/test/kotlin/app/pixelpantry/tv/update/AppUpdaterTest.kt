@@ -111,6 +111,22 @@ class AppUpdaterTest {
     /** Waits for a flow that [AppUpdater.update] (or onForeground) started to end. */
     private suspend fun AppUpdater.settled() = step.first { it == Step.Idle }
 
+    /**
+     * After a flow that ended without installing: [versionCode] stays available (Settings' "Update to …"), and the
+     * next checks keep its dialog away for exactly [AppUpdater.SNOOZE_MS], as after "Later". Advances the clock.
+     */
+    private suspend fun AppUpdater.assertSnoozed(versionCode: Int = 57) {
+        check()
+        assertNull("no dialog right after the flow ended", prompt.value)
+        assertEquals(versionCode, available.value?.versionCode)
+        now += AppUpdater.SNOOZE_MS - 1
+        check()
+        assertNull(prompt.value)
+        now += 1
+        check()
+        assertEquals(versionCode, prompt.value?.versionCode)
+    }
+
     private suspend fun TestScope.offered(versionCode: Int = 57): AppUpdater {
         source.info = info(versionCode)
         return updater().also { it.check() }
@@ -227,6 +243,7 @@ class AppUpdaterTest {
         assertEquals(emptyList<String>(), dirFiles())
         assertEquals(Step.Idle, u.step.value)
         assertEquals(57, u.available.value?.versionCode)
+        u.assertSnoozed(57)
     }
 
     @Test fun sizeMismatchIsAFailedDownload() = runTest {
@@ -239,6 +256,7 @@ class AppUpdaterTest {
         assertEquals(emptyList<String>(), dirFiles())
         assertEquals(Step.Idle, u.step.value)
         assertEquals(57, u.available.value?.versionCode)
+        u.assertSnoozed(57)
     }
 
     @Test fun downloadErrorToastsAndLeavesNoFile() = runTest {
@@ -249,6 +267,7 @@ class AppUpdaterTest {
         assertEquals(listOf(strings.downloadFailed("Cannot reach x")), toasts)
         assertEquals(emptyList<String>(), dirFiles())
         assertEquals(0, installer.installs)
+        u.assertSnoozed(57)
 
         source.failAfter = false
         u.update()
@@ -301,6 +320,7 @@ class AppUpdaterTest {
         assertEquals(emptyList<String>(), dirFiles())
         assertEquals(emptyList<String>(), toasts)
         assertEquals(0, installer.installs)
+        u.assertSnoozed(57)
 
         // From the permission question it is back to Idle at once.
         installer.allowed = false
@@ -312,6 +332,7 @@ class AppUpdaterTest {
         u.onForeground()
         assertEquals("a cancelled question does not continue", Step.Idle, u.step.value)
         assertEquals(1, source.downloads)
+        u.assertSnoozed(57)
     }
 
     @Test fun declinedAndFailedInstallsToast() = runTest {
@@ -321,6 +342,7 @@ class AppUpdaterTest {
         u.settled()
         assertEquals(listOf(strings.cancelled), toasts)
         assertEquals(emptyList<String>(), dirFiles())
+        u.assertSnoozed(57)
 
         installer.result = InstallResult.Failed("x")
         u.update()
@@ -328,7 +350,19 @@ class AppUpdaterTest {
         assertEquals(listOf(strings.cancelled, strings.installFailed("x")), toasts)
         assertEquals(emptyList<String>(), dirFiles())
         assertEquals(Step.Idle, u.step.value)
-        assertEquals(57, u.available.value?.versionCode)
+        u.assertSnoozed(57)
+    }
+
+    @Test fun aNewerVersionAfterADeclinedInstallIsPromptedAtOnce() = runTest {
+        val u = offered(57)
+        installer.result = InstallResult.Declined
+        u.update()
+        u.settled()
+        u.check()
+        assertNull(u.prompt.value)
+        source.info = info(58)
+        u.check()
+        assertEquals(58, u.prompt.value?.versionCode)
     }
 
     @Test fun staleDownloadsAreDeletedByACheck() = runTest {

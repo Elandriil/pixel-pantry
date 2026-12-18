@@ -31,7 +31,10 @@ data class Installed(val versionCode: Int, val versionName: String)
 /**
  * The TV app updating itself from the server (design: `docs/superpowers/specs/2026-12-18-app-self-update-and-keep-awake-design.md`,
  * "TV app"). Nothing here blocks or throws into the app: a failed check is silent, a failed update is a toast, and
- * every way out of the flow (done, failed, declined, cancelled) ends in [Step.Idle] with [dir] empty.
+ * every way out of the flow (done, failed, declined, cancelled) ends in [Step.Idle] with [dir] empty. A flow that
+ * ends without an installed app snoozes that version as [later] does (the dialog would otherwise come straight back
+ * on the next [check], e.g. when declining Android's confirmation brings the app to the foreground); [available]
+ * stays set, so Settings still offers the update.
  *
  * One flow at a time: [update] starts one only from [Step.Idle], and [step] leaves Idle before it returns, so a
  * second press (the dialog's or Settings') is ignored. [step] is back at Idle only once the flow's coroutine has
@@ -82,7 +85,7 @@ class AppUpdater(
     /** The app the permission question is for, while [step] is NeedsPermission. */
     private var asking: AppInfo? = null
 
-    /** The versionCode "Later" was pressed for, and when. In memory only: a new process asks again. */
+    /** The versionCode "Later" was pressed for (or an update of it ended without installing), and when. In memory only: a new process asks again. */
     private var snoozed: Pair<Int, Long>? = null
 
     /** Never throws, never toasts. Clears stale downloads first when no flow is running. */
@@ -114,7 +117,7 @@ class AppUpdater(
     fun later() {
         synchronized(lock) {
             val offer = _prompt.value ?: _available.value ?: return
-            snoozed = offer.versionCode to clock()
+            snooze(offer.versionCode)
         }
         updatePrompt()
     }
@@ -147,6 +150,7 @@ class AppUpdater(
         synchronized(lock) {
             when (_step.value) {
                 is Step.NeedsPermission -> {
+                    asking?.let { snooze(it.versionCode) }
                     asking = null
                     _step.value = Step.Idle
                 }
@@ -169,17 +173,24 @@ class AppUpdater(
         }
     }
 
+    /** Called with [lock] held: the prompt for [versionCode] stays away for [SNOOZE_MS] from now. */
+    private fun snooze(versionCode: Int) {
+        snoozed = versionCode to clock()
+    }
+
     /** Called with [lock] held, from Idle or NeedsPermission. */
     private fun start(target: AppInfo) {
         asking = null
         _step.value = Step.Downloading(0)
         val apk = File(dir, "pixel-pantry-${target.versionCode}.apk")
-        val job = scope.launch { fetchAndInstall(target, apk) }
+        var installedIt = false // written by the job, read after it completed
+        val job = scope.launch { installedIt = fetchAndInstall(target, apk) }
         flow = job
-        // Also runs when the job is cancelled before it started, so no way out skips the clean-up.
+        // Also runs when the job is cancelled before it started, so no way out skips the clean-up or the snooze.
         job.invokeOnCompletion {
             apk.delete()
             synchronized(lock) {
+                if (!installedIt) snooze(target.versionCode)
                 if (flow === job) {
                     flow = null
                     _step.value = Step.Idle
@@ -188,7 +199,8 @@ class AppUpdater(
         }
     }
 
-    private suspend fun fetchAndInstall(target: AppInfo, apk: File) {
+    /** True when Android's installer reported [InstallResult.Done]. */
+    private suspend fun fetchAndInstall(target: AppInfo, apk: File): Boolean {
         try {
             dir.mkdirs()
             source.download(target.url, apk) { written ->
@@ -199,11 +211,11 @@ class AppUpdater(
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive() // a cancelled transfer is not a failed one
             toast(strings.downloadFailed(e.message ?: e.toString()))
-            return
+            return false
         }
         if (!withContext(Dispatchers.IO) { intact(apk, target) }) {
             toast(strings.corrupt)
-            return
+            return false
         }
         val context = currentCoroutineContext()
         synchronized(lock) {
@@ -222,6 +234,7 @@ class AppUpdater(
             InstallResult.Declined -> toast(strings.cancelled)
             is InstallResult.Failed -> toast(strings.installFailed(result.reason))
         }
+        return result == InstallResult.Done
     }
 
     /** Size, then SHA-256 against what the server announced: guards against truncated files (the signature guards the rest). */
