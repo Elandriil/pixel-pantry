@@ -1,0 +1,135 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** The admin page's rules: a plain browser script, evaluated here without a browser. */
+const L = new Function(readFileSync(join(import.meta.dir, "../src/http/admin/logic.js"), "utf8") + "\nreturn PantryLogic;")();
+
+const S = 1000;
+const MIN = 60 * S;
+const H = 60 * MIN;
+const NOW = 1_700_000_000_000;
+
+/** A status with nothing wrong. */
+const healthy = (over: Record<string, unknown> = {}) => ({
+  setupDone: true,
+  libraries: [{ id: "lib-1", path: "D:\\TV", category: "tv", found: true }],
+  scan: { state: "idle", phase: "done", filesSeen: 0, filesProcessed: 0, finishedAt: NOW },
+  lastScanError: null,
+  tmdbConfigured: true,
+  opensubtitlesConfigured: true,
+  tvPaired: true,
+  ...over,
+});
+
+test("relativeTime says how long ago in plain words", () => {
+  const ago = (ms: number) => L.relativeTime(NOW - ms, NOW);
+  expect(L.relativeTime(null, NOW)).toBe("never");
+  expect(ago(0)).toBe("just now");
+  expect(ago(59 * S)).toBe("just now");
+  expect(ago(60 * S)).toBe("1 minute ago");
+  expect(ago(119 * S)).toBe("1 minute ago");
+  expect(ago(59 * MIN)).toBe("59 minutes ago");
+  expect(ago(60 * MIN)).toBe("1 hour ago");
+  expect(ago(23 * H)).toBe("23 hours ago");
+  expect(ago(24 * H)).toBe("yesterday");
+  expect(ago(47 * H)).toBe("yesterday");
+  expect(ago(48 * H)).toBe("2 days ago");
+  expect(ago(240 * H)).toBe("10 days ago");
+  expect(L.relativeTime(NOW + 5 * MIN, NOW)).toBe("just now");
+});
+
+test("phaseName gives each scan phase a plain name", () => {
+  expect(L.phaseName("walking")).toBe("Looking for files");
+  expect(L.phaseName("probing")).toBe("Reading files");
+  expect(L.phaseName("matching")).toBe("Finding posters");
+  expect(L.phaseName("done")).toBe("");
+  expect(L.phaseName(undefined)).toBe("");
+});
+
+test("statusLine is down without a status, busy during a scan, otherwise ok", () => {
+  expect(L.statusLine(null)).toEqual({ tone: "down", text: "Can't reach the server" });
+  expect(L.statusLine(healthy({ scan: { state: "scanning", phase: "probing" } }))).toEqual({
+    tone: "busy",
+    text: "Checking for new files…",
+  });
+  expect(L.statusLine(healthy())).toEqual({ tone: "ok", text: "Running" });
+});
+
+test("setupSteps reads the four steps from the status", () => {
+  expect(L.setupSteps(healthy())).toEqual({ folders: true, posters: true, tv: true, subtitles: true });
+  expect(
+    L.setupSteps(healthy({ libraries: [], tmdbConfigured: false, tvPaired: false, opensubtitlesConfigured: false })),
+  ).toEqual({ folders: false, posters: false, tv: false, subtitles: false });
+});
+
+test("openStep is the first unfinished of the three needed steps, then subtitles", () => {
+  const steps = (folders: boolean, posters: boolean, tv: boolean, subtitles = false) => ({ folders, posters, tv, subtitles });
+  expect(L.openStep(steps(false, false, false))).toBe("folders");
+  expect(L.openStep(steps(true, false, false))).toBe("posters");
+  expect(L.openStep(steps(true, true, false))).toBe("tv");
+  expect(L.openStep(steps(false, true, true))).toBe("folders");
+  expect(L.openStep(steps(true, true, true))).toBe("subtitles");
+  expect(L.openStep(steps(true, true, true, true))).toBe("subtitles");
+});
+
+test("landingView is setup until setup is done, whatever else is missing", () => {
+  expect(L.landingView(healthy({ setupDone: false }))).toBe("setup");
+  expect(L.landingView(healthy())).toBe("home");
+  // a new TV code or a removed folder after setup does not bring setup back
+  expect(L.landingView(healthy({ libraries: [], tvPaired: false }))).toBe("home");
+});
+
+test("problems lists what needs the owner, in a fixed order, and nothing when all is well", () => {
+  expect(L.problems(healthy())).toEqual([]);
+  // without folders the scan's own complaint ("No library folders set") says nothing the first card does not
+  expect(L.problems(healthy({ libraries: [], tmdbConfigured: false, tvPaired: false, lastScanError: "No library folders set" }))).toEqual([
+    { kind: "no-folders", text: "No library folders yet.", view: "folders" },
+    { kind: "no-posters", text: "Posters and descriptions are not set up.", view: "services" },
+    { kind: "no-tv", text: "No TV is connected yet.", view: null },
+  ]);
+  expect(L.problems(healthy({ lastScanError: "EPERM: D:\\TV" }))).toEqual([
+    { kind: "scan-error", text: "The last check for new files failed: EPERM: D:\\TV", view: "help" },
+  ]);
+  const libraries = [
+    { id: "a", path: "D:\\TV", category: "tv", found: true },
+    { id: "b", path: "E:\\Movies", category: "movies", found: false },
+    { id: "c", path: "F:\\Anime", category: "anime", found: false },
+  ];
+  const all = L.problems(healthy({ libraries, tmdbConfigured: false, tvPaired: false, lastScanError: "boom" }));
+  expect(all.map((p: { kind: string }) => p.kind)).toEqual(["folder-missing", "folder-missing", "scan-error", "no-posters", "no-tv"]);
+  expect(all[0]).toEqual({ kind: "folder-missing", text: "E:\\Movies can't be found. Is the drive plugged in?", view: "folders" });
+  expect(all[1].text).toBe("F:\\Anime can't be found. Is the drive plugged in?");
+});
+
+test("posterUrl builds a TMDB image address only from a plain poster path", () => {
+  expect(L.posterUrl("/abc_DEF-123.jpg")).toBe("https://image.tmdb.org/t/p/w185/abc_DEF-123.jpg");
+  expect(L.posterUrl("/x.png")).toBe("https://image.tmdb.org/t/p/w185/x.png");
+  for (const bad of ['/a.jpg" onerror="x', "//evil.example/a.jpg", "/a/../b.jpg", "/a.svg", "a.jpg", null, undefined, "", 5]) {
+    expect([bad, L.posterUrl(bad)]).toEqual([bad, null]);
+  }
+});
+
+test("autostartLabel and pathExample follow the platform, Windows wording by default", () => {
+  expect(L.autostartLabel("darwin")).toBe("Start at login");
+  expect(L.autostartLabel("win32")).toBe("Start with Windows");
+  expect(L.autostartLabel(undefined)).toBe("Start with Windows");
+  expect(L.pathExample("darwin")).toBe("/Users/you/Movies");
+  expect(L.pathExample("linux")).toBe("/home/you/media");
+  expect(L.pathExample("win32")).toBe("D:\\Media\\TV");
+  expect(L.pathExample(undefined)).toBe("D:\\Media\\TV");
+});
+
+test("logLevel reads the level word of a log line", () => {
+  expect(L.logLevel("2026-12-18T10:00:00.000Z ERROR scan failed")).toBe("error");
+  expect(L.logLevel("2026-12-18T10:00:00.000Z WARN watcher error")).toBe("warn");
+  expect(L.logLevel("2026-12-18T10:00:00.000Z INFO TV paired")).toBe("info");
+  expect(L.logLevel("2026-12-18T10:00:00.000Z INFO an ERROR in the message")).toBe("info");
+  expect(L.logLevel("")).toBe("info");
+});
+
+test("secretChanged is false for an empty field and for the mask", () => {
+  expect(L.secretChanged("")).toBe(false);
+  expect(L.secretChanged("••••")).toBe(false);
+  expect(L.secretChanged("new-key")).toBe(true);
+});

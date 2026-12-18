@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { buildApp } from "../../src/http/app";
 import type { Scanner } from "../../src/library/scanner";
 import { join } from "node:path";
@@ -484,4 +484,35 @@ test("folders lists a folder for the browser and answers 400 with a readable rea
   expect(start.json.folders.length).toBeGreaterThan(0);
 
   expect((await request(app, q(root), undefined, { remoteAddr: "192.168.1.20" })).status).toBe(403);
+});
+
+const ADMIN_DIR = join(import.meta.dir, "../../src/http/admin");
+const PLACEHOLDERS = ["/*ADMIN_CSS*/", "/*ADMIN_LOGIC*/", "/*ADMIN_JS*/"];
+
+test("GET /admin/new serves the new page as one document", async () => {
+  const app = buildApp(makeDeps());
+  const res = await app.request("/admin/new", undefined, LOCAL);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("Content-Type")).toContain("text/html");
+  const body = await res.text();
+  expect(body).toContain("Pixel Pantry");
+  expect(body).toContain("PantryLogic");
+  for (const p of PLACEHOLDERS) expect(body).not.toContain(p);
+  expect(body).not.toContain("<link");
+  expect(body).not.toMatch(/<script[^>]*\ssrc=/i);
+  expect((await app.request("/admin/new", undefined, { remoteAddr: "192.168.1.20" })).status).toBe(403);
+});
+
+test("the page's script never builds markup from text or opens browser dialogs", () => {
+  const read = (name: string) => readFileSync(join(ADMIN_DIR, name), "utf8");
+  for (const name of ["admin.js", "logic.js"]) {
+    const src = read(name);
+    for (const banned of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "alert(", "confirm(", "prompt("]) {
+      expect([name, banned, src.includes(banned)]).toEqual([name, banned, false]);
+    }
+  }
+  // inlined into <style> / <script>: a closing tag inside would end the element early
+  for (const name of ["admin.css", "logic.js", "admin.js"]) {
+    expect([name, /<\/(script|style)/i.test(read(name))]).toEqual([name, false]);
+  }
 });

@@ -5,12 +5,25 @@ import { lanAddresses } from "../../net";
 import { isCategory, libraryConflict, newLibraryId, newPairing, type Config, type Library } from "../../config";
 import { LOW_CONFIDENCE } from "../../library/scanner";
 import adminHtmlModule from "../admin/index.html" with { type: "text" };
+import pageCss from "../admin/admin.css" with { type: "text" };
+import pageJs from "../admin/admin.js" with { type: "text" };
+import pageLogic from "../admin/logic.js" with { type: "text" };
+import pageHtmlModule from "../admin/page.html" with { type: "text" };
 import { jsonBody } from "../body";
 import type { Deps } from "../deps";
 import { HttpError } from "../errors";
 
 // `type: "text"` makes Bun (and the compiled exe) embed the file as a string; bun-types declares *.html as an HTMLBundle.
 const ADMIN_HTML = adminHtmlModule as unknown as string;
+
+/**
+ * The redesigned page: one self-contained document, put together once from its four source files. The
+ * replacements are functions so that a `$` in the CSS or JS is not read as a replacement pattern.
+ */
+export const ADMIN_PAGE = (pageHtmlModule as unknown as string)
+  .replace("/*ADMIN_CSS*/", () => pageCss)
+  .replace("/*ADMIN_LOGIC*/", () => pageLogic)
+  .replace("/*ADMIN_JS*/", () => pageJs);
 
 export const MASK = "••••";
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -148,6 +161,7 @@ export function adminRoutes(deps: Deps): Hono<Env> {
 
   r.get("/", (c) => c.redirect("/admin", 302));
   r.get("/admin", (c) => c.html(ADMIN_HTML));
+  r.get("/admin/new", (c) => c.html(ADMIN_PAGE));
 
   r.get("/admin/api/status", (c) => {
     const cfg = deps.config();
