@@ -79,6 +79,12 @@ class PlayerViewModelTest {
             .setBody("""{"error":"OpenSubtitles not configured"}""")
     }
 
+    /**
+     * Virtual times at which the player sent a keep-alive ping; each then really goes to the server, which answers
+     * 404 here (an older server), so a failed ping is exercised too.
+     */
+    private val pings = mutableListOf<Long>()
+
     /** Stands in for the app scope the STOP report runs on; real threads, like the app's. */
     private val exitScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var progressDelayMs = 0L
@@ -172,12 +178,13 @@ class PlayerViewModelTest {
 
     private fun TestScope.vm(fromStart: Boolean = false): PlayerViewModel {
         val reporter = ProgressReporter(api, clock = { testScheduler.currentTime })
+        val keepAlive = PausedKeepAlive(clock = { testScheduler.currentTime }, send = { pings += testScheduler.currentTime; api.ping() })
         settings = SettingsRepo(api, ServerStore(NoopDataStore), backgroundScope)
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 PlayerViewModel(
-                    api, settings, reporter, toaster, strings, itemId = 4, fromStart = fromStart, port = port,
+                    api, settings, reporter, keepAlive, toaster, strings, itemId = 4, fromStart = fromStart, port = port,
                     exitScope = exitScope,
                     reconnect = { reconnects.incrementAndGet(); onReconnect() },
                 ) as T
@@ -1037,6 +1044,62 @@ class PlayerViewModelTest {
         val s = vm.playing()
         assertFalse(s.paused)
         assertEquals("play", port.calls.last())
+    }
+
+    // Keep-alive while paused on screen (Task 8b). Pings are counted in virtual time, before any real wait:
+    // while the test waits in real time the scheduler runs the ticker on through virtual time.
+
+    @Test fun pausedOnScreenForFiveMinutesPingsOnceAndReportsNoMoreProgress() = playerTest {
+        val vm = vm()
+        vm.playing()
+        port.duration = 3_000_000
+        port.position = 800_000
+        vm.pause()
+        advanceTimeBy(PausedKeepAlive.INTERVAL_MS - 1_000)
+        assertEquals("nothing before five minutes", 0, pings.size)
+        advanceTimeBy(2_000)
+        assertEquals("exactly one ping", 1, pings.size)
+        awaitRealTime { progressPosts.isNotEmpty() && requests.any { it == "GET /api/ping" } }
+        withContext(Dispatchers.Default) { delay(300) }
+        assertEquals("only the PAUSE report", 1, progressPosts.size)
+        assertEquals(800.0, progressPosts.single().position(), 0.0)
+        assertTrue("still paused on the player", vm.current().paused)
+    }
+
+    @Test fun playingForTenMinutesSendsNoPing() = playerTest {
+        val vm = vm()
+        vm.playing()
+        port.duration = 3_000_000
+        port.position = 800_000
+        advanceTimeBy(2 * PausedKeepAlive.INTERVAL_MS)
+        assertTrue(pings.isEmpty())
+        awaitRealTime { progressPosts.isNotEmpty() }
+        assertTrue(requests.none { it == "GET /api/ping" })
+        assertFalse(vm.current().paused)
+    }
+
+    @Test fun pausedThenInTheBackgroundForTenMinutesSendsNoPing() = playerTest {
+        val vm = vm()
+        vm.playing()
+        port.duration = 3_000_000
+        port.position = 800_000
+        vm.pause()
+        advanceTimeBy(60_000)
+        vm.onHostStopped()
+        advanceTimeBy(2 * PausedKeepAlive.INTERVAL_MS)
+        assertTrue(pings.isEmpty())
+    }
+
+    @Test fun afterLeavingThePlayerNoPingIsSent() = playerTest {
+        val vm = vm()
+        vm.playing()
+        port.duration = 3_000_000
+        port.position = 800_000
+        vm.pause()
+        advanceTimeBy(60_000)
+        vm.stopAndExit()
+        advanceTimeBy(2 * PausedKeepAlive.INTERVAL_MS)
+        assertTrue(pings.isEmpty())
     }
 
     // Subtitles, audio, sub delay, online search (Task 10)

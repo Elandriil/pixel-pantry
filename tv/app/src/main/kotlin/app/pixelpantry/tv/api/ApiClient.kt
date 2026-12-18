@@ -102,6 +102,14 @@ class ApiClient(private val http: OkHttpClient, private val json: Json) : Update
         }
     }
 
+    /**
+     * A request with no effect except telling the server the TV is still here.
+     * Throws ApiException like every other call.
+     */
+    suspend fun ping() {
+        text("/api/ping") // 204, no body
+    }
+
     suspend fun subtitles(itemId: Int): SubtitleListResponse = get("/api/items/$itemId/subtitles")
     suspend fun searchSubtitles(itemId: Int): SubtitleSearchResponse = get("/api/items/$itemId/subtitles/search")
 

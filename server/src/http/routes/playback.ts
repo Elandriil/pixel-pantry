@@ -171,6 +171,9 @@ export function playbackRoutes(deps: Deps): Hono {
 
   r.get("/stats", (c) => c.json(stats(deps.db, deps.now())));
 
+  // Keep-alive of a paused player: `apiGuard` has counted it as TV activity already; nothing else to do.
+  r.get("/ping", (c) => c.body(null, 204));
+
   r.get("/settings", (c) => c.json(readSettings(deps)));
 
   r.put("/settings", async (c) => {

@@ -243,8 +243,8 @@ fun NavGraph(container: AppContainer) {
                     val context = LocalContext.current.applicationContext
                     val vm: PlayerViewModel = viewModel(
                         factory = PlayerViewModel.Factory(
-                            container.api, container.settingsRepo, container::progressReporter, container.toaster,
-                            container.playerStrings, itemId, fromStart,
+                            container.api, container.settingsRepo, container::progressReporter, container::pausedKeepAlive,
+                            container.toaster, container.playerStrings, itemId, fromStart,
                             port = { ExoPlayerPort(context, container.playbackErrorTexts, container.mediaHttp) },
                             exitScope = container.scope,
                             reconnect = container::reconnect,

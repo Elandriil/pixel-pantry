@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { buildApp } from "../../src/http/app";
 import { touch } from "../helpers";
-import { makeDeps, NOW, request, seedMovie, seedShow } from "./helpers";
+import { makeDeps, NOW, raw, request, seedMovie, seedShow } from "./helpers";
 
 function setup(overrides: Parameters<typeof makeDeps>[0] = {}) {
   const deps = makeDeps(overrides);
@@ -419,4 +419,22 @@ test("picking the file's default-flagged track sets the show's language when the
   await request(app, `/api/items/${ep1}/tracks`, post({ audio: "audio:1" }));
 
   expect((await request(app, `/api/items/${ep2}`)).json.audioChoice).toBe("audio:1");
+});
+
+// Keep-alive: the TV pings while the player is paused on screen, so the server's computer stays awake.
+
+test("GET /api/ping answers 204 with no body, only to the paired TV", async () => {
+  const { app } = setup();
+  const res = await raw(app, "/api/ping");
+  expect(res.status).toBe(204);
+  expect(await res.text()).toBe("");
+  expect((await raw(app, "/api/ping", { headers: { Authorization: "" } })).status).toBe(401);
+});
+
+test("a ping counts as TV activity", async () => {
+  let activity = 0;
+  const { deps, app } = setup({ keepAwake: { activity: () => { activity++; }, streamOpened: () => () => {}, holding: () => false } });
+  expect((await raw(app, "/api/ping")).status).toBe(204);
+  expect(activity).toBe(1);
+  expect(deps.presence.lastSeenAt).toBe(NOW);
 });

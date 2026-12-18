@@ -32,14 +32,16 @@ import kotlinx.coroutines.launch
 
 /**
  * Plays one item: loads its detail, starts the player at the saved position (0 when [fromStart] or watched),
- * follows the player every [TICK_MS] for the overlay and progress reports, and turns player failures into a
- * readable error. The player itself sits behind [PlayerPort]; this class has no Android dependencies.
+ * follows the player every [TICK_MS] for the overlay, progress reports and the paused keep-alive, and turns player
+ * failures into a readable error. The player itself sits behind [PlayerPort]; this class has no Android dependencies.
  */
 class PlayerViewModel(
     private val api: ApiClient,
     /** Skip amounts; refreshed from the server when the player opens. */
     private val settingsRepo: SettingsRepo,
     private val reporter: ProgressReporter,
+    /** Pings the server while the player is paused on screen (no progress reports go out then). */
+    private val keepAlive: PausedKeepAlive,
     private val toaster: Toaster,
     private val strings: Strings,
     private val itemId: Int,
@@ -145,6 +147,7 @@ class PlayerViewModel(
     private var tickerJob: Job? = null
     private var hideJob: Job? = null
     private var reportJob: Job? = null
+    private var keepAliveJob: Job? = null
     private var exiting = false
 
     private val countdown = AutoplayCountdown()
@@ -823,6 +826,10 @@ class PlayerViewModel(
                 if (port.isPlaying && duration != null && duration > 0 && reportJob?.isActive != true) {
                     reportJob = launch { reporter.tick(position / 1000.0, duration / 1000.0) }
                 }
+                // Not playing and in the foreground: the server hears nothing else from the TV now. Never in the
+                // background (the HOME/standby signal); after leaving, this ticker no longer runs.
+                val idleOnScreen = !hostStopped && !port.isPlaying
+                if (keepAliveJob?.isActive != true) keepAliveJob = launch { keepAlive.tick(idleOnScreen) }
             }
         }
     }
@@ -1022,6 +1029,7 @@ class PlayerViewModel(
         private val api: ApiClient,
         private val settingsRepo: SettingsRepo,
         private val reporter: () -> ProgressReporter,
+        private val keepAlive: () -> PausedKeepAlive,
         private val toaster: Toaster,
         private val strings: Strings,
         private val itemId: Int,
@@ -1032,7 +1040,9 @@ class PlayerViewModel(
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            PlayerViewModel(api, settingsRepo, reporter(), toaster, strings, itemId, fromStart, port(), exitScope, reconnect) as T
+            PlayerViewModel(
+                api, settingsRepo, reporter(), keepAlive(), toaster, strings, itemId, fromStart, port(), exitScope, reconnect,
+            ) as T
     }
 
     companion object {

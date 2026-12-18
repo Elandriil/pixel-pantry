@@ -14,6 +14,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import app.pixelpantry.tv.library.LibraryScanner
 import app.pixelpantry.tv.player.PlaybackErrorTexts
+import app.pixelpantry.tv.player.PausedKeepAlive
 import app.pixelpantry.tv.player.PlayerViewModel
 import app.pixelpantry.tv.player.ProgressReporter
 import app.pixelpantry.tv.server.NsdDiscovery
@@ -191,6 +192,10 @@ class AppContainer(private val app: Application, private val dataStoreOverride: 
     /** One reporter per playback screen. */
     fun progressReporter(): ProgressReporter =
         ProgressReporter(api, clock = SystemClock::elapsedRealtime, onError = { Log.w("ProgressReporter", it) })
+
+    /** One keep-alive per playback screen. */
+    fun pausedKeepAlive(): PausedKeepAlive =
+        PausedKeepAlive(clock = SystemClock::elapsedRealtime, send = api::ping, onError = { Log.w("PausedKeepAlive", it) })
 
     companion object {
         /**

@@ -270,6 +270,28 @@ class ApiClientTest {
         }
     }
 
+    // Keep-alive (server contract: `GET /api/ping` → 204, no body)
+
+    @Test fun pingSendsAGetWithTheTokenAndReturnsOnNoContent() = runTest {
+        client.token = "tok"
+        server.enqueue(MockResponse().setResponseCode(204))
+        client.ping()
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("/api/ping", req.path)
+        assertEquals("Bearer tok", req.getHeader("Authorization"))
+    }
+
+    @Test fun pingOfAServerWithoutTheRouteThrows404() = runTest {
+        reply("""{"error":"Not found"}""", 404)
+        try {
+            client.ping()
+            fail("expected ApiException")
+        } catch (e: ApiException) {
+            assertEquals(404, e.status)
+        }
+    }
+
     // App update (server contract: `GET /api/app`, `GET /api/app/apk`)
 
     private val appJson = """{"versionCode":57,"versionName":"0.1.57","size":3,"sha256":"abc","url":"/api/app/apk"}"""
