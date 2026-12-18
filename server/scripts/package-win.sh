@@ -6,9 +6,14 @@ OUT=dist/win
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+# The release TV app travels inside the exe (served at /api/app); the script needs JDK 17, the Android SDK and tv/keystore.properties.
+bash scripts/build-tv-apk.sh dist/cache/tv-app
+
+# --entry-naming: the two extra inputs would otherwise both be written as tv-app.js and collide; --asset-naming keeps their embedded names plain.
 # --windows-hide-console is rejected when cross-compiling from non-Windows, so the console is hidden via the .vbs launcher instead.
 bun build --compile --target=bun-windows-x64 --minify \
-  ./src/index.ts --outfile "$OUT/PixelPantry.exe"
+  --asset-naming="[name].[ext]" --entry-naming="[dir]/[name]-[hash].[ext]" \
+  ./src/index.ts dist/cache/tv-app/tv-app.apk dist/cache/tv-app/tv-app.meta --outfile "$OUT/PixelPantry.exe"
 
 # A current ffprobe (ffprobe-static bundles FFmpeg 4.4 from 2021; ffprobe reads untrusted media files).
 bash scripts/fetch-ffprobe-win.sh "$OUT/ffprobe.exe"
