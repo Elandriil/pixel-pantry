@@ -46,7 +46,7 @@ Note: `--windows-hide-console` is only available when building on Windows, so th
 https://github.com/Elandriil/pixel-pantry/releases/latest/download/PixelPantry-win.zip
 ```
 
-On the Windows PC: download the zip, extract it, and copy the `win` folder anywhere. To update later, download the new zip and replace `PixelPantry.exe` only (keep `data`); the TV then offers its own update from the new exe. The old `dist` branch is no longer used.
+On the Windows PC: download the zip, extract it, and copy the `win` folder anywhere. To update later, download the new zip and replace `PixelPantry.exe` only (keep `data`); the TV then offers its own update from the new exe. The release notes say which commit the zip was built from (with "plus uncommitted changes" when the tree was dirty); the tag `win-latest` only anchors the download, it does not follow the source, so the release page's "Source code" archives are not the build's source. If a publish fails part-way (the upload can leave the release without a zip), run it again. The old `dist` branch is no longer used.
 
 ## First run on Windows
 

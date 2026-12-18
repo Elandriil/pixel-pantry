@@ -23,13 +23,21 @@ rm -f "$ZIP"
 (cd dist && zip -q -r -9 PixelPantry-win.zip win)
 SIZE=$(du -h "$ZIP" | cut -f1)
 SRC=$(git rev-parse --short HEAD)
-NOTES=$(printf 'Pixel Pantry Windows build %s (%s)\n\nUnzip PixelPantry-win.zip, then read win/README.txt.\nBuilt from main commit %s.\n' "$(date +%Y-%m-%d)" "$SIZE" "$SRC")
+[ -z "$(git status --porcelain)" ] || SRC="$SRC plus uncommitted changes"
+# The tag only anchors the download: the script never pushes, so the tag does not follow the source.
+NOTES=$(printf 'Pixel Pantry Windows build %s (%s)\n\nUnzip PixelPantry-win.zip, then read win/README.txt.\nBuilt %s from commit %s.\nThe tag win-latest only anchors this download and does not follow the source, so the "Source code" archives on this page are not the source of this build.\n' "$(date +%Y-%m-%d)" "$SIZE" "$(date +%Y-%m-%d)" "$SRC")
 
 TAG=win-latest
-if gh release view "$TAG" >/dev/null 2>&1; then
-  gh release upload "$TAG" "$ZIP" --clobber
-  gh release edit "$TAG" --title "Pixel Pantry for Windows" --notes "$NOTES" --latest
-else
-  gh release create "$TAG" "$ZIP" --title "Pixel Pantry for Windows" --notes "$NOTES" --latest
+publish() {
+  if gh release view "$TAG" >/dev/null 2>&1; then
+    gh release upload "$TAG" "$ZIP" --clobber || return 1
+    gh release edit "$TAG" --title "Pixel Pantry for Windows" --notes "$NOTES" --latest || return 1
+  else
+    gh release create "$TAG" "$ZIP" --title "Pixel Pantry for Windows" --notes "$NOTES" --latest || return 1
+  fi
+}
+if ! publish; then
+  echo "publish-dist: the upload did not finish. The release may have no zip right now, so the download link is broken: run this script again." >&2
+  exit 1
 fi
 echo "published $ZIP ($SIZE) to the release $TAG (built from $SRC)"
