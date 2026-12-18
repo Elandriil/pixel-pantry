@@ -425,3 +425,36 @@ test("status says whether a TV has paired and when it was last seen", async () =
   expect((await request(app, "/admin/api/pairing/reset", { method: "POST" }, LOCAL)).status).toBe(200);
   expect(await status()).toMatchObject({ tvPaired: false, tvLastSeenAt: null });
 });
+
+test("tmdb/check checks the given key, or the stored one for the mask, and saves nothing", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const check = spyOn(deps.tmdb, "checkKey").mockResolvedValue("rejected");
+  const post = (body: unknown) => request(app, "/admin/api/tmdb/check", json("POST", body), LOCAL);
+  const before = deps.config();
+
+  // no stored key yet: the mask has nothing to stand for
+  expect((await post({ key: MASK })).status).toBe(400);
+  for (const body of [{}, { key: "" }, { key: 5 }]) {
+    const bad = await post(body);
+    expect([JSON.stringify(body), bad.status]).toEqual([JSON.stringify(body), 400]);
+  }
+  expect((await post({ key: "" })).json).toEqual({ error: "key is required" });
+  expect(check).not.toHaveBeenCalled();
+
+  const r = await post({ key: "new" });
+  expect(r.status).toBe(200);
+  expect(r.json).toEqual({ result: "rejected" });
+  expect(check).toHaveBeenLastCalledWith("new");
+  expect(deps.config()).toBe(before);
+
+  deps.saveConfig({ ...deps.config(), tmdbApiKey: "k" });
+  const stored = deps.config();
+  check.mockResolvedValue("ok");
+  expect((await post({ key: MASK })).json).toEqual({ result: "ok" });
+  expect(check).toHaveBeenLastCalledWith("k");
+  expect(deps.config()).toBe(stored);
+
+  const remote = await request(app, "/admin/api/tmdb/check", json("POST", { key: "x" }), { remoteAddr: "192.168.1.20" });
+  expect(remote.status).toBe(403);
+});

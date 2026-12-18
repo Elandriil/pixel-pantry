@@ -249,6 +249,15 @@ export function adminRoutes(deps: Deps): Hono<Env> {
     }
   });
 
+  /** Is this TMDB key accepted? Asked before saving it; the mask stands for the stored key. Saves nothing. */
+  r.post("/admin/api/tmdb/check", async (c) => {
+    const { key } = await jsonBody(c);
+    const given = typeof key === "string" ? key.trim() : "";
+    const candidate = given === MASK ? deps.config().tmdbApiKey : given;
+    if (!candidate) throw new HttpError(400, "key is required");
+    return c.json({ result: await deps.tmdb.checkKey(candidate) });
+  });
+
   r.post("/admin/api/match", async (c) => {
     const { type, id, tmdbId } = await jsonBody(c);
     if (type !== "show" && type !== "movie") throw new HttpError(400, "type must be show or movie");

@@ -59,6 +59,9 @@ export type TmdbMovieDetails = {
   runtime: number | null;
 };
 
+/** What TMDB says about a key: accepted, refused (401), or no usable answer (offline, timeout, server error). */
+export type KeyCheck = "ok" | "rejected" | "unreachable";
+
 export type TmdbCache = { get(key: string, maxAgeMs: number): string | null; set(key: string, json: string): void };
 
 type RawResult = {
@@ -108,6 +111,20 @@ export class TmdbClient {
     return this.get(`/3/movie/${id}`);
   }
 
+  /**
+   * Asks TMDB whether it accepts `key`, before the key is saved. Never answered from the cache (a cached search
+   * would pass under any key) and never throws.
+   */
+  async checkKey(key: string): Promise<KeyCheck> {
+    try {
+      const { res } = await this.request("/3/configuration", key);
+      if (res.ok) return "ok";
+      return res.status === 401 ? "rejected" : "unreachable";
+    } catch {
+      return "unreachable";
+    }
+  }
+
   private async search(
     kind: "tv" | "movie",
     query: string,
@@ -137,19 +154,24 @@ export class TmdbClient {
     const cached = this.cache.get(path, maxAgeMs);
     if (cached !== null) return JSON.parse(cached) as T;
 
+    const { res, body } = await this.request(path, apiKey);
+    if (!res.ok) throw new Error(`TMDB ${res.status}: ${body}`);
+    this.cache.set(path, body);
+    return JSON.parse(body) as T;
+  }
+
+  /** One uncached request with the given key: a v4 token (`eyJ…`) goes in a Bearer header, a v3 key in `api_key`. */
+  private request(path: string, apiKey: string): Promise<{ res: Response; body: string }> {
     const bearer = apiKey.startsWith("eyJ");
     const url = bearer
       ? `${BASE}${path}`
       : `${BASE}${path}${path.includes("?") ? "&" : "?"}api_key=${encodeURIComponent(apiKey)}`;
-    const { res, body } = await withTimeout("TMDB", this.timeoutMs, async (signal) => {
+    return withTimeout("TMDB", this.timeoutMs, async (signal) => {
       const res = await this.fetchFn(url, {
         headers: bearer ? { Authorization: `Bearer ${apiKey}`, Accept: "application/json" } : { Accept: "application/json" },
         signal,
       });
       return { res, body: await res.text() };
     });
-    if (!res.ok) throw new Error(`TMDB ${res.status}: ${body}`);
-    this.cache.set(path, body);
-    return JSON.parse(body) as T;
   }
 }

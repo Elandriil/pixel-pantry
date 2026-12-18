@@ -137,3 +137,43 @@ test("search results carry the poster path, null when TMDB has none", async () =
   const movie = setup({ results: [{ id: 4, title: "Heat", poster_path: "/heat.jpg" }, { id: 5, title: "Heat 2", poster_path: null }] });
   expect((await movie.client.searchMovie("Heat")).map((r) => r.posterPath)).toEqual(["/heat.jpg", null]);
 });
+
+test("checkKey asks TMDB directly and reports ok, rejected or unreachable", async () => {
+  const noCache = {
+    get: (): string | null => {
+      throw new Error("the key check must not read the cache");
+    },
+    set: () => {
+      throw new Error("the key check must not write the cache");
+    },
+  };
+  const urls: string[] = [];
+  const headers: Headers[] = [];
+  const answering = (answer: () => Response | Promise<Response>) => {
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      urls.push(String(input));
+      headers.push(new Headers(init?.headers));
+      return answer();
+    }) as FetchFn;
+    // the client's own key is another one: the check uses the key it is given
+    return new TmdbClient({ apiKey: "CONFIGURED", fetchFn, cache: noCache, timeoutMs: 20 });
+  };
+
+  expect(await answering(() => new Response("{}")).checkKey("K")).toBe("ok");
+  expect(urls).toEqual(["https://api.themoviedb.org/3/configuration?api_key=K"]);
+  expect(headers[0]!.has("Authorization")).toBe(false);
+  expect(await answering(() => new Response("{}", { status: 401 })).checkKey("K")).toBe("rejected");
+  expect(await answering(() => new Response("oops", { status: 500 })).checkKey("K")).toBe("unreachable");
+  expect(
+    await answering(() => {
+      throw new Error("getaddrinfo ENOTFOUND");
+    }).checkKey("K"),
+  ).toBe("unreachable");
+  expect(await answering(() => new Promise<Response>(() => {})).checkKey("K")).toBe("unreachable");
+
+  urls.length = 0;
+  headers.length = 0;
+  expect(await answering(() => new Response("{}")).checkKey("eyJx")).toBe("ok");
+  expect(urls).toEqual(["https://api.themoviedb.org/3/configuration"]);
+  expect(headers[0]!.get("Authorization")).toBe("Bearer eyJx");
+});
