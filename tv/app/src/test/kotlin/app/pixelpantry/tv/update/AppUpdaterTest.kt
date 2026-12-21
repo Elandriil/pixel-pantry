@@ -105,6 +105,8 @@ class AppUpdaterTest {
         corrupt = "The download was damaged",
         installFailed = { "Install failed: $it" },
         cancelled = "Update cancelled",
+        wrongKey = "Signed with another key",
+        noSpace = "No space",
     )
     private val dir by lazy { File(tmp.root, "update") }
 
@@ -396,6 +398,23 @@ class AppUpdaterTest {
         assertEquals(listOf(strings.cancelled, strings.installFailed("x")), toasts)
         assertEquals(emptyList<String>(), dirFiles())
         assertEquals(Step.Idle, u.step.value)
+        u.assertSnoozed(57)
+    }
+
+    @Test fun aWrongKeyOrNoSpaceSaysSoInPlainWords() = runTest {
+        val u = offered(57)
+        installer.result = InstallResult.Failed("INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match", InstallFailure.WrongKey)
+        u.update()
+        u.settled()
+        installer.result = InstallResult.Failed("INSTALL_FAILED_INSUFFICIENT_STORAGE", InstallFailure.NoSpace)
+        u.update()
+        u.settled()
+        installer.result = InstallResult.Failed("something else", InstallFailure.Other)
+        u.update()
+        u.settled()
+        assertEquals(listOf(strings.wrongKey, strings.noSpace, strings.installFailed("something else")), toasts)
+        assertEquals(Step.Idle, u.step.value)
+        assertEquals(emptyList<String>(), dirFiles())
         u.assertSnoozed(57)
     }
 

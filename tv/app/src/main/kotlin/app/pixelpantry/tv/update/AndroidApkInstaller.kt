@@ -147,7 +147,7 @@ class AndroidApkInstaller(context: Context) : ApkInstaller {
             PackageInstaller.STATUS_FAILURE_ABORTED -> deferred.complete(InstallResult.Declined)
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                deferred.complete(InstallResult.Failed(message?.takeIf { it.isNotBlank() } ?: "status $status"))
+                deferred.complete(InstallResult.Failed(message?.takeIf { it.isNotBlank() } ?: "status $status", installFailureOf(status)))
             }
         }
     }
@@ -186,4 +186,13 @@ class AndroidApkInstaller(context: Context) : ApkInstaller {
     private companion object {
         const val TAG = "PixelPantry"
     }
+}
+
+/** Android's installer status as one of the failures the TV puts in plain words (a pure function, for the tests). */
+internal fun installFailureOf(status: Int): InstallFailure = when (status) {
+    // A different signing key is reported as a conflict with the installed package (or, on some versions, as
+    // incompatible with it).
+    PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> InstallFailure.WrongKey
+    PackageInstaller.STATUS_FAILURE_STORAGE -> InstallFailure.NoSpace
+    else -> InstallFailure.Other
 }

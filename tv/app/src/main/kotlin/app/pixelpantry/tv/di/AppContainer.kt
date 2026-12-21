@@ -97,6 +97,8 @@ class AppContainer(private val app: Application, private val dataStoreOverride: 
                 corrupt = app.getString(R.string.update_failed_corrupt) ?: "",
                 installFailed = { app.getString(R.string.update_failed_install, it) },
                 cancelled = app.getString(R.string.update_cancelled) ?: "",
+                wrongKey = app.getString(R.string.update_failed_wrong_key) ?: "",
+                noSpace = app.getString(R.string.update_failed_no_space) ?: "",
             ),
             log = { message, error -> Log.w("PixelPantry", message, error) },
         )

@@ -57,6 +57,8 @@ class AppUpdater(
         val corrupt: String,
         val installFailed: (reason: String) -> String,
         val cancelled: String,
+        val wrongKey: String,
+        val noSpace: String,
     )
 
     sealed interface Step {
@@ -241,7 +243,13 @@ class AppUpdater(
         when (result) {
             InstallResult.Done -> {}
             InstallResult.Declined -> toast(strings.cancelled)
-            is InstallResult.Failed -> toast(strings.installFailed(result.reason))
+            is InstallResult.Failed -> toast(
+                when (result.failure) {
+                    InstallFailure.WrongKey -> strings.wrongKey
+                    InstallFailure.NoSpace -> strings.noSpace
+                    InstallFailure.Other -> strings.installFailed(result.reason)
+                },
+            )
         }
         return result == InstallResult.Done
     }

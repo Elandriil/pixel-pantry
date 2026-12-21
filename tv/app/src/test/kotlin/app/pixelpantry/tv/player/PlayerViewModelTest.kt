@@ -1090,6 +1090,18 @@ class PlayerViewModelTest {
         assertTrue(pings.isEmpty())
     }
 
+    @Test fun endedOnScreenForTenMinutesSendsNoPing() = playerTest {
+        settingsBody = { json("""{"skipBackSeconds":10,"skipForwardSeconds":10,"autoplayNext":false}""") }
+        val vm = vm()
+        vm.playing()
+        awaitRealTime { !settings.settings.value.autoplayNext }
+        endItem()
+        assertTrue(vm.current().ended)
+        advanceTimeBy(2 * PausedKeepAlive.INTERVAL_MS)
+        assertTrue(pings.isEmpty())
+        assertTrue("still on the last frame", vm.current().ended)
+    }
+
     @Test fun afterLeavingThePlayerNoPingIsSent() = playerTest {
         val vm = vm()
         vm.playing()

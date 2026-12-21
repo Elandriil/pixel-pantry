@@ -195,6 +195,8 @@
     <string name="update_failed_download">Update failed: could not download it (%1$s)</string>
     <string name="update_failed_corrupt">Update failed: the download was incomplete. Try again.</string>
     <string name="update_failed_install">Update failed: %1$s</string>
+    <string name="update_failed_wrong_key">Update failed: it is signed with a different key than the app on this TV. Uninstall Pixel Pantry once and install it again from the computer.</string>
+    <string name="update_failed_no_space">Update failed: not enough free space on this TV. Free some space, then try again.</string>
     <string name="update_cancelled">Update cancelled</string>
 
     <!-- Generic -->

@@ -20,5 +20,16 @@ sealed interface InstallResult {
     /** The owner said no to Android's confirmation. */
     data object Declined : InstallResult
 
-    data class Failed(val reason: String) : InstallResult
+    /** [reason] is Android's own text; [failure] says when the TV can put it in plain words instead. */
+    data class Failed(val reason: String, val failure: InstallFailure = InstallFailure.Other) : InstallResult
+}
+
+/** The install failures the TV explains in plain words; any other one shows Android's text. */
+enum class InstallFailure {
+    /** The update is signed with a different key than the installed app. */
+    WrongKey,
+
+    /** Not enough free space on the TV. */
+    NoSpace,
+    Other,
 }

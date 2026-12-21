@@ -827,8 +827,10 @@ class PlayerViewModel(
                     reportJob = launch { reporter.tick(position / 1000.0, duration / 1000.0) }
                 }
                 // Not playing and in the foreground: the server hears nothing else from the TV now. Never in the
-                // background (the HOME/standby signal); after leaving, this ticker no longer runs.
-                val idleOnScreen = !hostStopped && !port.isPlaying
+                // background (the HOME/standby signal); after leaving, this ticker no longer runs. Not on the last
+                // frame after the end either: that is not a pause, and a TV left there would hold the computer
+                // awake without limit.
+                val idleOnScreen = !hostStopped && !port.isPlaying && !ended
                 if (keepAliveJob?.isActive != true) keepAliveJob = launch { keepAlive.tick(idleOnScreen) }
             }
         }
