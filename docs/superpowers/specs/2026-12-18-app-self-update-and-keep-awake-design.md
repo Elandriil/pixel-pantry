@@ -294,8 +294,13 @@ What turned out differently from the design above, decided during the build. Eac
   data. "A stream response is still open" therefore only means "the server is still reading the file". The promise
   that a long pause with the player on screen does not lose the server is kept from the TV side: while the player
   is on screen and not playing, the app calls `GET /api/ping` (204, no side effects) every 5 minutes. It never does
-  so from the background, in standby or on another screen. A repeated progress report was not used because the
-  server counts watch time per report.
+  so from the background, in standby, on another screen or on the last frame after an item ended (not a pause; a
+  TV left there would otherwise hold the computer awake without limit). A repeated progress report was not used
+  because the server counts watch time per report. The promise has a limit, seen on the Android TV 14
+  emulator (a real TV may differ): the TV's screensaver stops the app as HOME does, so the pings stop with it. A
+  pause is therefore covered until the screensaver (or standby) takes over, and the computer may sleep about 15
+  minutes later. Whether a pause should survive the screensaver (keeping the screen on while paused) is the
+  owner's decision; nothing was changed for it.
 - **An update flow that ends without installing snoozes the dialog like "Later"** (cancel, download error, size or
   hash mismatch, declining Android's confirmation, an installer failure). Without this, declining Android's
   confirmation brought "Update available" straight back over the "Update cancelled" toast. "Update to …" in

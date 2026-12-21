@@ -11,7 +11,7 @@ A personal, LAN-only media server and Android TV app: a small replacement for Pl
 - **Housekeeping.** Continue watching, history and stats, delete to the Recycle Bin from the TV, an admin page on the PC for settings, status and logs.
 - **Pairing.** The TV finds the server on the network by itself (mDNS) and is paired once with a 6-digit PIN from the admin page.
 - **Self-update.** The server carries the current TV app inside its exe. When the server is newer than the app, the TV offers "Update available" (and an "Update to <version>" row in Settings), downloads the app from the server and installs it after Android's own confirmation; no ADB, no USB stick.
-- **Keep awake.** With "Keep this computer awake while the TV is in use" (Settings, "Sleep"; on by default) the PC does not go to sleep while the TV app is playing, or while the player is on screen and paused. About 15 minutes after the TV last talked to the server (the player closed, another app, standby) the PC sleeps on its own timeout again. The display may still turn off.
+- **Keep awake.** With "Keep this computer awake while the TV is in use" (Settings, "Sleep"; on by default) the PC does not go to sleep while the TV app is playing, or while the player is on screen and paused until the TV's screensaver starts. About 15 minutes after the TV last talked to the server (the player closed, another app, the screensaver, standby) the PC sleeps on its own timeout again. On the Android TV 14 emulator the screensaver stopped a paused player, so the app sent nothing more from then on; a real TV may differ. The display may still turn off.
 
 ## Download the server (Windows)
 

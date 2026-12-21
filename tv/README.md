@@ -35,16 +35,21 @@ SDK packages: `platform-tools`, `platforms;android-34`, `platforms;android-35`
 `versionCode` is the number of commits that touch `tv/` (`git rev-list --count HEAD -- .`, run in `tv/`) and
 `versionName` is `0.1.<versionCode>`, so every commit that changes the app makes the next build an update Android
 accepts. Uncommitted work keeps the number of the last commit. Without git (a source archive) the build uses
-`1` / `0.1.0-dev`. `-PpantryVersionCode=101` overrides the number (the name follows: `0.1.101`).
+`1` / `0.1.0-dev`. `-PpantryVersionCode=101` overrides the number (the name follows: `0.1.101`). Because the
+number is a commit count, squashing or rebasing commits that touch `tv/` after a build is installed makes it fall,
+and the TV then never offers the update.
 
 The release build is not minified and is signed with its own key: the keystore is `~/.pixel-pantry/tv-release.jks`
 (alias `pixelpantry`), and `tv/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`)
 points the build at it. Neither file is committed. Without `keystore.properties` the build still works but warns
-and signs with the debug key.
+and signs with the debug key. With it, all four keys need a value: the build fails, naming the missing key, when
+one is absent or blank.
 
 **Back up both the keystore and `keystore.properties`** (a password manager or an encrypted drive). Android only
 updates an app that is signed with the same key, so if they are lost the next build cannot replace the app on the
-TV: you uninstall it, install the new build over ADB and pair with the server again.
+TV: you uninstall it, install the new build over ADB and pair with the server again. To build on another machine,
+copy both from the backup to the same places (`~/.pixel-pantry/tv-release.jks` and `tv/keystore.properties`; if the
+keystore is elsewhere, change `storeFile` to match).
 
 A debug build is signed with the debug key, so it no longer installs over the release-signed app on the TV
 (`adb install -r` fails with a signature mismatch); uninstall first, or use the emulator for debug builds.
@@ -98,23 +103,15 @@ adb exec-out screencap -p > shot.png
    ```
 
    These are the same commands the emulator walkthrough uses (`adb install -r …/app-release.apk`, `am start`), with
-   `-s <tv-ip>:5555` added because the emulator may be attached too.
+   `-s <tv-ip>:5555` added because the emulator may be attached too. The first install after the signing key
+   changed fails with a signature mismatch: uninstall once instead (see "Updating through the server" above).
 4. Pixel Pantry appears in the TV's app row (leanback banner). On first start it finds the server by mDNS, or asks
    for `host:port`; after that it starts straight on Home with the stored address and checks it in the background
    (a toast says so if the server does not answer). A page that already shows content keeps it when a refresh
    fails and only toasts "Could not refresh"; a page (or the player) that has nothing loaded yet shows "Cannot
    reach the server" with Retry / Change server.
 
-### Real-TV checklist (verify on the Bravia, in this order)
+### Real-TV checklist
 
-1. Long-press OK on an episode card: the menu opens and nothing runs on release; the episode's progress is unchanged afterwards.
-2. Remote keys reach the app: CH+ / CH− switch episodes (Sony firmware may route them to the tuner); ⏮ ⏭, ⏪ ⏩, ■, and separate ▶ / ‖ versus ⏯ all do what the player overlay says.
-3. Audio: a remux whose default track is DTS, plus DTS-only, TrueHD, EAC3 and AC3 files, on the TV speakers and over ARC/eARC. Expect no error screen and no silent video.
-4. 4K HEVC and high-bitrate remux direct play: start, seek, hold LEFT/RIGHT (repeat rate and skip accumulation), no out-of-memory crash, no stutter.
-5. Press HOME mid-playback, open YouTube or Netflix and play there, come back: the other app plays, Pixel Pantry resumes with OK, no "unsupported format" error. Also: screen saver while paused, and TV standby via HDMI-CEC.
-6. Process death: after using other heavy apps, relaunch from the launcher; the restored screen loads with the right server address.
-7. MKV embedded subtitles: default and forced flags, the choice restored on the next play, the correct track when there are several English tracks; sidecar `.srt` (including cp1252), sub delay, OpenSubtitles download and switching while playing.
-8. Server going away mid-playback (PC sleep): the error with the file name appears within about 10–15 s; Back works.
-9. mDNS discovery on the home network; a DHCP address change; Retry recovers.
-10. OK to pause, then RIGHT, then OK: RIGHT skips and OK resumes (it must not switch episodes).
-11. Rescan from the sidebar, then the auto-refresh toast; posters appear once the TMDB key is set on the server.
+The checklist to run on the Bravia (in order) is "Real-TV checklist" in
+`../docs/superpowers/notes/2026-10-26-tv-deferred-findings.md`; items 12 to 16 there cover the app updating itself.
