@@ -190,9 +190,9 @@ class AndroidApkInstaller(context: Context) : ApkInstaller {
 
 /** Android's installer status as one of the failures the TV puts in plain words (a pure function, for the tests). */
 internal fun installFailureOf(status: Int): InstallFailure = when (status) {
-    // A different signing key is reported as a conflict with the installed package (or, on some versions, as
-    // incompatible with it).
-    PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> InstallFailure.WrongKey
+    // A different signing key on an update (INSTALL_FAILED_UPDATE_INCOMPATIBLE) is reported as a conflict with the
+    // installed package. STATUS_FAILURE_INCOMPATIBLE is an SDK level or CPU ABI the TV lacks: Android's own text.
+    PackageInstaller.STATUS_FAILURE_CONFLICT -> InstallFailure.WrongKey
     PackageInstaller.STATUS_FAILURE_STORAGE -> InstallFailure.NoSpace
     else -> InstallFailure.Other
 }

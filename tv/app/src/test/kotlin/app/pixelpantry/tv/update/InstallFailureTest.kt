@@ -7,11 +7,12 @@ import org.junit.Test
 class InstallFailureTest {
     @Test fun androidsStatusCodesMapToWhatTheTvCanSayInPlainWords() {
         assertEquals(InstallFailure.WrongKey, installFailureOf(PackageInstaller.STATUS_FAILURE_CONFLICT))
-        assertEquals(InstallFailure.WrongKey, installFailureOf(PackageInstaller.STATUS_FAILURE_INCOMPATIBLE))
         assertEquals(InstallFailure.NoSpace, installFailureOf(PackageInstaller.STATUS_FAILURE_STORAGE))
         for (status in listOf(
             PackageInstaller.STATUS_FAILURE,
             PackageInstaller.STATUS_FAILURE_BLOCKED,
+            // An SDK level or CPU ABI the TV does not support: nothing to do with the key.
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
             PackageInstaller.STATUS_FAILURE_INVALID,
             -1,
         )) {
