@@ -20,13 +20,21 @@ val gitCommitCount: Int? = runCatching {
 }.getOrNull()
 val pantryVersionCode: Int? = (findProperty("pantryVersionCode") as String?)?.toIntOrNull() ?: gitCommitCount
 
-// Release signing: tv/keystore.properties (not committed). Without it the release build uses the debug key.
+// Release signing: tv/keystore.properties (not committed). Without the file the release build uses the debug key, so
+// a clone without the key still builds. With the file, all four keys must have a value: a missing one fails the build
+// rather than quietly giving a debug-signed APK. Only key names are ever printed, never values.
+val keystoreFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
-    val f = rootProject.file("keystore.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+    if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
 }
-val hasReleaseKey = keystoreProps.containsKey("storeFile")
-if (!hasReleaseKey) {
+val hasReleaseKey = keystoreFile.exists()
+if (hasReleaseKey) {
+    val missing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .filter { keystoreProps.getProperty(it).isNullOrBlank() }
+    if (missing.isNotEmpty()) {
+        throw GradleException("tv/keystore.properties has no value for ${missing.joinToString(", ")} (all four of storeFile, storePassword, keyAlias, keyPassword are needed)")
+    }
+} else {
     logger.warn("WARNING: tv/keystore.properties not found, release APK is signed with the DEBUG key")
 }
 

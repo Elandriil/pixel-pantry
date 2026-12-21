@@ -18,14 +18,23 @@ for f in PixelPantry.exe ffprobe.exe README.txt "Start Pixel Pantry.vbs"; do
   [ -f "dist/win/$f" ] || { echo "missing dist/win/$f (run scripts/package-win.sh)" >&2; exit 1; }
 done
 
+# The notes describe the build, not this checkout: package-win.sh wrote what it built from next to dist/win.
+INFO=dist/win.build-info
+[ -f "$INFO" ] || { echo "missing $INFO: dist/win was packaged by an older package-win.sh, so its source is unknown. Run scripts/package-win.sh again (or this script with --build)." >&2; exit 1; }
+info() { sed -n "s/^$1=//p" "$INFO" | head -n 1; }
+BUILT=$(info built)
+SRC=$(info commit)
+[ "$(info dirty)" = "no" ] || SRC="$SRC plus uncommitted changes"
+TVAPP="$(info tvVersionName) (version code $(info tvVersionCode))"
+FFPROBE=$(info ffprobeAsset)
+[ -n "$BUILT" ] && [ -n "$(info commit)" ] && [ -n "$(info tvVersionCode)" ] && [ -n "$FFPROBE" ] || { echo "$INFO is incomplete: run scripts/package-win.sh again." >&2; exit 1; }
+
 ZIP=dist/PixelPantry-win.zip
 rm -f "$ZIP"
 (cd dist && zip -q -r -9 PixelPantry-win.zip win)
 SIZE=$(du -h "$ZIP" | cut -f1)
-SRC=$(git rev-parse --short HEAD)
-[ -z "$(git status --porcelain)" ] || SRC="$SRC plus uncommitted changes"
 # The tag only anchors the download: the script never pushes, so the tag does not follow the source.
-NOTES=$(printf 'Pixel Pantry Windows build %s (%s)\n\nUnzip PixelPantry-win.zip, then read win/README.txt.\nBuilt %s from commit %s.\nThe tag win-latest only anchors this download and does not follow the source, so the "Source code" archives on this page are not the source of this build.\n' "$(date +%Y-%m-%d)" "$SIZE" "$(date +%Y-%m-%d)" "$SRC")
+NOTES=$(printf 'Pixel Pantry Windows build %s (%s)\n\nUnzip PixelPantry-win.zip, then read win/README.txt.\nBuilt %s from commit %s.\nIt carries the TV app %s and ffprobe from %s.\nThe tag win-latest only anchors this download and does not follow the source, so the "Source code" archives on this page are not the source of this build.\n' "$BUILT" "$SIZE" "$BUILT" "$SRC" "$TVAPP" "$FFPROBE")
 
 TAG=win-latest
 publish() {

@@ -3,8 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT=dist/win
-rm -rf "$OUT"
+# What publish-dist.sh puts in the release notes. Next to dist/win, not in it, so it is not in the zip. Written last,
+# so it exists only beside a package that finished.
+INFO=dist/win.build-info
+rm -rf "$OUT" "$INFO" dist/cache/ffprobe-asset
 mkdir -p "$OUT"
+COMMIT=$(git rev-parse --short HEAD)
+DIRTY=no
+[ -z "$(git status --porcelain)" ] || DIRTY=yes
 
 # The release TV app travels inside the exe (served at /api/app); the script needs JDK 17, the Android SDK and tv/keystore.properties.
 bash scripts/build-tv-apk.sh dist/cache/tv-app
@@ -16,7 +22,7 @@ bun build --compile --target=bun-windows-x64 --minify \
   ./src/index.ts dist/cache/tv-app/tv-app.apk dist/cache/tv-app/tv-app.meta --outfile "$OUT/PixelPantry.exe"
 
 # A current ffprobe (ffprobe-static bundles FFmpeg 4.4 from 2021; ffprobe reads untrusted media files).
-bash scripts/fetch-ffprobe-win.sh "$OUT/ffprobe.exe"
+bash scripts/fetch-ffprobe-win.sh "$OUT/ffprobe.exe" dist/cache/ffprobe-asset
 cp scripts/README.win.txt "$OUT/README.txt"
 printf '%s\r\n' \
   'Set sh = CreateObject("WScript.Shell")' \
@@ -32,4 +38,16 @@ printf '%s\r\n' \
 for f in PixelPantry.exe ffprobe.exe README.txt "Start Pixel Pantry.vbs"; do
   [ -f "$OUT/$f" ] || { echo "missing $OUT/$f" >&2; exit 1; }
 done
+
+meta() { sed -n "s/^ *\"$1\": *\"\{0,1\}\([^\",]*\).*/\1/p" dist/cache/tv-app/tv-app.meta | head -n 1; }
+# A commit made during the build means the exe may mix two commits: say so, as for uncommitted changes.
+[ "$(git rev-parse --short HEAD)" = "$COMMIT" ] || DIRTY=yes
+printf '%s\n' \
+  "commit=$COMMIT" \
+  "dirty=$DIRTY" \
+  "built=$(date +%Y-%m-%d)" \
+  "tvVersionName=$(meta versionName)" \
+  "tvVersionCode=$(meta versionCode)" \
+  "ffprobeAsset=$(cat dist/cache/ffprobe-asset)" > "$INFO"
 ls -la "$OUT"
+cat "$INFO"

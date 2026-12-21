@@ -6,7 +6,7 @@
 # build (ffprobe.exe runs alone). Upstream rotates its release lines, so the line is not pinned: the release's asset list
 # is read and the highest ffmpeg-nX.Y-latest-win64-lgpl-X.Y.zip wins (not master, gpl or shared).
 # FFPROBE_WIN_ASSET (an asset name in that release) or FFPROBE_WIN_URL (a full URL, file:// included) skip the lookup.
-# Usage: bash scripts/fetch-ffprobe-win.sh <output path, e.g. dist/win/ffprobe.exe>
+# Usage: bash scripts/fetch-ffprobe-win.sh <output path, e.g. dist/win/ffprobe.exe> [file to write the asset name to]
 set -euo pipefail
 
 # Reads a release's JSON (or any text with asset names) on stdin, prints the newest matching asset name (nothing if none).
@@ -22,6 +22,7 @@ pick_asset() {
 cd "$(dirname "$0")/.."
 
 OUT=${1:?output path required}
+ASSET_FILE=${2:-}
 REPO=FFmpeg-Builds/FFmpeg-Builds
 if [ -n "${FFPROBE_WIN_ASSET:-}" ]; then
   ASSET=$FFPROBE_WIN_ASSET
@@ -39,15 +40,22 @@ CACHE=dist/cache
 ZIP="$CACHE/$ASSET"
 
 mkdir -p "$CACHE" "$(dirname "$OUT")"
-# The "latest" asset is rebuilt upstream; -z re-downloads only when the server has a newer file.
+# Downloads go to a .part file and are moved into place only when complete, so an interrupted one is never taken
+# for a cached zip. The "latest" asset is rebuilt upstream; -z re-downloads only when the server has a newer file
+# (otherwise nothing is written and the cached zip stays).
+PART="$ZIP.part"
+rm -f "$PART"
 if [ -f "$ZIP" ]; then
-  curl -fsSL -z "$ZIP" -o "$ZIP" "$URL" || { echo "fetch-ffprobe-win: download failed: $URL" >&2; exit 1; }
+  curl -fsSL -z "$ZIP" -o "$PART" "$URL" || { rm -f "$PART"; echo "fetch-ffprobe-win: download failed: $URL" >&2; exit 1; }
+  if [ -s "$PART" ]; then mv -f "$PART" "$ZIP"; else rm -f "$PART"; fi
 else
-  curl -fsSL -o "$ZIP" "$URL" || { rm -f "$ZIP"; echo "fetch-ffprobe-win: download failed: $URL" >&2; exit 1; }
+  curl -fsSL -o "$PART" "$URL" || { rm -f "$PART"; echo "fetch-ffprobe-win: download failed: $URL" >&2; exit 1; }
+  mv -f "$PART" "$ZIP"
 fi
 
 INNER=$(unzip -Z1 "$ZIP" | grep -E '/bin/ffprobe\.exe$' | head -1)
 [ -n "$INNER" ] || { echo "ffprobe.exe not found inside $ZIP" >&2; exit 1; }
 unzip -p "$ZIP" "$INNER" > "$OUT"
 [ -s "$OUT" ] || { echo "extracted ffprobe.exe is empty" >&2; exit 1; }
+[ -z "$ASSET_FILE" ] || printf '%s\n' "$ASSET" > "$ASSET_FILE"
 echo "ffprobe.exe from $ASSET -> $OUT ($(du -h "$OUT" | cut -f1))"

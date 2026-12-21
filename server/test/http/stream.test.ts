@@ -232,6 +232,8 @@ describe("stream responses and keep-awake", () => {
     const { keepAwake, counts } = counting();
     const { app, id } = setup("mkv", BIG, { keepAwake });
     expect((await get(app, id, "bytes=0-")).status).toBe(206);
+    // Long enough for a stream that prefetched on its own to have opened the file.
+    await Bun.sleep(50);
     expect(counts()).toEqual({ opened: 0, closed: 0, overrun: false });
   });
 
@@ -257,11 +259,20 @@ describe("stream responses and keep-awake", () => {
     };
     const opensThrow = setup("mkv", BIG, { keepAwake: { activity: boom, streamOpened: boom, holding: boom } });
     expect(new Uint8Array(await (await get(opensThrow.app, opensThrow.id)).arrayBuffer())).toEqual(BIG);
-    const endsThrow = setup("mkv", BIG, { keepAwake: { activity: boom, streamOpened: () => boom, holding: boom } });
+    let ends = 0;
+    const end = () => {
+      ends++;
+      boom();
+    };
+    const endsThrow = setup("mkv", BIG, { keepAwake: { activity: boom, streamOpened: () => end, holding: boom } });
     expect(new Uint8Array(await (await get(endsThrow.app, endsThrow.id)).arrayBuffer())).toEqual(BIG);
+    await until(() => ends > 0);
+    expect(ends).toBe(1);
     const reader = (await get(endsThrow.app, endsThrow.id)).body!.getReader();
-    await reader.read();
+    expect((await reader.read()).done).toBe(false);
     await reader.cancel();
+    await until(() => ends > 1);
+    expect(ends).toBe(2);
   });
 });
 
