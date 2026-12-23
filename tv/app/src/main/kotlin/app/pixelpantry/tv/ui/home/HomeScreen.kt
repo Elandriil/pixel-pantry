@@ -162,6 +162,9 @@ private fun Rows(
             .focusGroup(),
     ) {
         HeroStrip(state.focused, Modifier.fillMaxWidth().fillMaxHeight(0.4f))
+        // Outside the scrolling rows, so it is on screen from the start (the rows scroll their focused card to
+        // the top). UP from the first row of cards reaches it.
+        if (hasChipRow(state)) GenreChips(state.genres, state.genre, state.random, onGenre, onRandom, cards = lastFocused)
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowsBringIntoViewSpec()) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val columns = posterGridColumns(maxWidth)
@@ -170,11 +173,6 @@ private fun Rows(
                     contentPadding = PaddingValues(bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (hasChipRow(state)) {
-                        item(key = "genres") {
-                            GenreChips(state.genres, state.genre, state.random, onGenre, onRandom, cards = lastFocused)
-                        }
-                    }
                     state.rows.forEach { row ->
                         if (row.key == ALL_ROW) {
                             // "All (A–Z)" is a vertical poster grid (spec): the title, then lines of posters.

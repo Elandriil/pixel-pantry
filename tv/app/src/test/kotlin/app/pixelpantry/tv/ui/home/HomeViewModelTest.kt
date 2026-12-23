@@ -81,6 +81,7 @@ class HomeViewModelTest {
                     "/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy&collections=1" -> json(tvGenreFixture)
                     "/api/categories/tv?genre=Western&collections=1" -> json(tvBody)
                     "/api/categories/anime?collections=1" -> json(tvFixture)
+                    "/api/categories/anime?genre=Animation&collections=1" -> json(animeOneGenreFixture)
                     "/api/categories/movies?collections=1" -> json(if (withCollection) moviesWithCollectionFixture else moviesFixture)
                     "/api/categories/movies/collections/119/watched" -> writeReply()
                     "/api/categories/movies?genre=Drama&collections=1" -> json(moviesFixture)
@@ -498,6 +499,15 @@ class HomeViewModelTest {
         assertEquals(null, vm.loaded().genre)
     }
 
+    @Test fun aRememberedGenreIsDroppedWhenTheSectionHasFewerThanTwoGenres() = runTest {
+        // one genre: no chip row, so nothing on screen could clear the filter
+        genreMemory.set("anime", "Animation")
+        val vm = newVm("anime")
+        awaitRealTime { requests.toList() == listOf("GET /api/categories/anime?genre=Animation&collections=1", "GET /api/categories/anime?collections=1") }
+        assertEquals(null, genreMemory.get("anime"))
+        assertEquals(null, vm.loaded().genre)
+    }
+
     @Test fun randomMovieOpensThePickedFilmAndCarriesTheChosenGenre() = runTest {
         val vm = newVm("movies")
         vm.loaded()
@@ -543,6 +553,8 @@ class HomeViewModelTest {
         val genres3 = """[{"name":"Drama","count":14},{"name":"Comedy","count":9},{"name":"Sci-Fi & Fantasy","count":7}]"""
         val randomItem = """{"id":20,"type":"movie","category":"movies","title":"Heat","addedAt":1}"""
         val tvWithGenres = tvFixture.trimEnd().removeSuffix("}") + ""","genres":$genres3}"""
+        val animeOneGenreFixture = tvFixture.replace("\"tv\"", "\"anime\"").trimEnd().removeSuffix("}") +
+            ""","genres":[{"name":"Animation","count":2}]}"""
         val tvGenreFixture = """{"category":"tv","genres":$genres3,"rows":[
             {"key":"all","title":"Sci-Fi & Fantasy","cards":[{"kind":"show","show":$show}]}]}"""
         val collection = """{"id":119,"category":"movies","title":"The Lord of the Rings Collection","filmCount":3,"unwatchedCount":1,"addedAt":9}"""

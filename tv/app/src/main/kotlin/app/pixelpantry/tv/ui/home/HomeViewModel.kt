@@ -257,8 +257,10 @@ class HomeViewModel(
         if (api.baseUrl.isBlank()) reconnect()
         var genre = if (category == "home") null else genreMemory.get(category)
         var page = if (category == "home") api.home() else api.category(category, genre)
-        if (genre != null && page.genres.orEmpty().none { it.name == genre }) {
-            // The section no longer has this genre (its titles are gone, or the server cannot filter): back to All.
+        val genres = page.genres.orEmpty()
+        if (genre != null && (genres.size < 2 || genres.none { it.name == genre })) {
+            // The section no longer has this genre (its titles are gone, or the server cannot filter), or has too few
+            // genres for a chip row to clear it with: back to All.
             genreMemory.set(category, null)
             genre = null
             page = api.category(category)

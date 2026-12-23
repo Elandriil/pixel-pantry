@@ -22,9 +22,9 @@ import app.pixelpantry.tv.api.GenreCount
 fun hasChipRow(state: HomeViewModel.UiState.Loaded): Boolean = state.random || state.genres.size >= 2
 
 /**
- * The row above a section's cards: "Random movie" (when [random]), then "All" and one chip per genre (when
- * there are two or more), the chosen one ([selected]; null is All) filled in. DOWN from any chip goes to
- * [cards], the card that had focus.
+ * The row between the hero strip and a section's cards: "Random movie" (when [random]), then "All" and one chip
+ * per genre (when there are two or more), the chosen one ([selected]; null is All) filled in. DOWN from any chip
+ * goes to [cards], the card that had focus.
  */
 @Composable
 fun GenreChips(
