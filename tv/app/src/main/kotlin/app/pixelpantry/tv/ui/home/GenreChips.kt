@@ -2,6 +2,7 @@ package app.pixelpantry.tv.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -21,6 +22,9 @@ import app.pixelpantry.tv.api.GenreCount
 /** The chip row is shown when there are genres to choose from or a film to pick at random. */
 fun hasChipRow(state: HomeViewModel.UiState.Loaded): Boolean = state.random || state.genres.size >= 2
 
+/** The chip row's height: 8 dp above the chips, then the chips. */
+val GenreChipRowHeight = 48.dp
+
 /**
  * The row between the hero strip and a section's cards: "Random movie" (when [random]), then "All" and one chip
  * per genre (when there are two or more), the chosen one ([selected]; null is All) filled in. DOWN from any chip
@@ -37,7 +41,7 @@ fun GenreChips(
     modifier: Modifier = Modifier,
 ) {
     LazyRow(
-        modifier = modifier.padding(top = 8.dp).focusProperties { down = cards },
+        modifier = modifier.height(GenreChipRowHeight).padding(top = 8.dp).focusProperties { down = cards },
         contentPadding = PaddingValues(horizontal = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

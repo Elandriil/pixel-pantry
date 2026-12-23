@@ -8,10 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -154,59 +155,74 @@ private fun Rows(
     val focusedRow = savedRow?.takeIf { key -> state.rows.any { r -> r.key == key && r.cards.any { it.key() == focusedKey } } }
         ?: state.rows.firstOrNull { row -> row.cards.any { it.key() == focusedKey } }?.key
     val lastFocused = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    // A genre (or All) was chosen: its page starts at the top, right under the chips.
+    var listGenre by rememberSaveable { mutableStateOf(state.genre) }
+    LaunchedEffect(state.genre) {
+        if (state.genre != listGenre) {
+            listGenre = state.genre
+            listState.scrollToItem(0)
+        }
+    }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .focusProperties { enter = { lastFocused } }
-            // Compose 1.7 can hand focus to this group itself (the shell's focus restorer, or RIGHT from the
-            // expanded sidebar that overlaps the first cards); pass it on to the card.
-            .onFocusChanged { if (it.isFocused) runCatching { lastFocused.requestFocus() } }
-            .focusGroup(),
-    ) {
-        HeroStrip(state.focused, Modifier.fillMaxWidth().fillMaxHeight(0.4f))
-        // Outside the scrolling rows, so it is on screen from the start (the rows scroll their focused card to
-        // the top). UP from the first row of cards reaches it.
-        if (hasChipRow(state)) GenreChips(state.genres, state.genre, state.random, onGenre, onRandom, cards = lastFocused)
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowsBringIntoViewSpec()) {
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val columns = posterGridColumns(maxWidth)
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.rows.forEach { row ->
-                        if (row.key == ALL_ROW) {
-                            // "All (A–Z)" is a vertical poster grid (spec): the title, then lines of posters.
-                            // The title shares the first line's item, so that line scrolls into view like a row.
-                            row.cards.chunked(columns).forEachIndexed { i, line ->
-                                item(key = "$ALL_ROW:${line.first().key()}") {
-                                    Column {
-                                        if (i == 0) CardRowTitle(row.title)
-                                        CardGridRow(
-                                            cards = line,
-                                            onFocus = { card -> savedRow = row.key; onFocus(card) },
-                                            onClick = onClick,
-                                            onLongClick = onLongClick,
-                                            focusKey = focusedKey.takeIf { row.key == focusedRow },
-                                            focusRequester = lastFocused,
-                                        )
+    val chips = hasChipRow(state)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The chip row takes its height from the hero, so the rows below keep theirs (a whole row of cards in view).
+        val heroHeight = maxHeight * 0.4f - if (chips) GenreChipRowHeight else 0.dp
+        Column(
+            Modifier
+                .fillMaxSize()
+                .focusProperties { enter = { lastFocused } }
+                // Compose 1.7 can hand focus to this group itself (the shell's focus restorer, or RIGHT from the
+                // expanded sidebar that overlaps the first cards); pass it on to the card.
+                .onFocusChanged { if (it.isFocused) runCatching { lastFocused.requestFocus() } }
+                .focusGroup(),
+        ) {
+            HeroStrip(state.focused, Modifier.fillMaxWidth().height(heroHeight))
+            // Outside the scrolling rows, so it is on screen from the start (the rows scroll their focused card to
+            // the top). UP from the first row of cards reaches it.
+            if (chips) GenreChips(state.genres, state.genre, state.random, onGenre, onRandom, cards = lastFocused)
+            CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowsBringIntoViewSpec()) {
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val columns = posterGridColumns(maxWidth)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.rows.forEach { row ->
+                            if (row.key == ALL_ROW) {
+                                // "All (A–Z)" is a vertical poster grid (spec): the title, then lines of posters.
+                                // The title shares the first line's item, so that line scrolls into view like a row.
+                                row.cards.chunked(columns).forEachIndexed { i, line ->
+                                    item(key = "$ALL_ROW:${line.first().key()}") {
+                                        Column {
+                                            if (i == 0) CardRowTitle(row.title)
+                                            CardGridRow(
+                                                cards = line,
+                                                onFocus = { card -> savedRow = row.key; onFocus(card) },
+                                                onClick = onClick,
+                                                onLongClick = onLongClick,
+                                                focusKey = focusedKey.takeIf { row.key == focusedRow },
+                                                focusRequester = lastFocused,
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                        } else {
-                            item(key = row.key) {
-                                CardRow(
-                                    title = row.title,
-                                    cards = row.cards,
-                                    onFocus = { card -> savedRow = row.key; onFocus(card) },
-                                    onClick = onClick,
-                                    onLongClick = onLongClick,
-                                    landscape = row.key == "continue",
-                                    focusKey = focusedKey.takeIf { row.key == focusedRow },
-                                    focusRequester = lastFocused,
-                                )
+                            } else {
+                                item(key = row.key) {
+                                    CardRow(
+                                        title = row.title,
+                                        cards = row.cards,
+                                        onFocus = { card -> savedRow = row.key; onFocus(card) },
+                                        onClick = onClick,
+                                        onLongClick = onLongClick,
+                                        landscape = row.key == "continue",
+                                        focusKey = focusedKey.takeIf { row.key == focusedRow },
+                                        focusRequester = lastFocused,
+                                    )
+                                }
                             }
                         }
                     }
