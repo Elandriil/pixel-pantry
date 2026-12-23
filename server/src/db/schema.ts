@@ -119,7 +119,23 @@ ALTER TABLE shows ADD COLUMN missing_ignored INT NOT NULL DEFAULT 0;
 ALTER TABLE shows ADD COLUMN missing_checked_at INT;
 `;
 
-const MIGRATIONS: string[] = [V1, V2, V3, V4];
+/**
+ * A film's TMDB collection (the films of one collection are shown as one card), its release date, and when
+ * the collection was last looked up (null: not yet, e.g. a film matched before this version).
+ */
+const V5 = `
+CREATE TABLE collections (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  poster_path TEXT,
+  backdrop_path TEXT
+);
+ALTER TABLE items ADD COLUMN collection_id INT;
+ALTER TABLE items ADD COLUMN release_date TEXT;
+ALTER TABLE items ADD COLUMN collection_checked_at INT;
+`;
+
+const MIGRATIONS: string[] = [V1, V2, V3, V4, V5];
 
 export function migrate(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

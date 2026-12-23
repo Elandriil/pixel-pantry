@@ -59,6 +59,7 @@ export type TmdbMovieDetails = {
   vote_average: number;
   genres: { name: string }[];
   runtime: number | null;
+  belongs_to_collection?: { id: number; name: string; poster_path: string | null; backdrop_path: string | null } | null;
 };
 
 /** What TMDB says about a key: accepted, refused (401), or no usable answer (offline, timeout, server error). */

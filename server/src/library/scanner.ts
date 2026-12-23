@@ -3,7 +3,7 @@ import type { Library } from "../config";
 import type { Logger } from "../log";
 import { absoluteToSeasonEpisode } from "../metadata/anime";
 import { pickMatch } from "../metadata/matcher";
-import type { TmdbClient, TmdbSearchResult, TmdbTvDetails } from "../metadata/tmdb";
+import type { TmdbClient, TmdbMovieDetails, TmdbSearchResult, TmdbTvDetails } from "../metadata/tmdb";
 import { parseVideoPath, type ParsedVideo } from "./parse";
 import type { ProbeResult } from "./probe";
 import type { FileRow, ItemRow, Repo, ShowRow } from "./repo";
@@ -473,6 +473,8 @@ export class Scanner {
       );
     const item = repo.getItem(id)!;
     if (this.shouldMatch(item)) await this.matchMovie(item, key);
+    const current = repo.getItem(id)!;
+    if (current.tmdb_id !== null && current.collection_checked_at === null) await this.backfillCollection(current);
     for (const { file } of files) {
       if (file.item_id !== id) repo.setFileItem(file.id, id);
     }
@@ -503,11 +505,30 @@ export class Scanner {
         rating: d.vote_average,
         genres: genreJson(d.genres),
         runtime: d.runtime,
+        ...this.collectionMeta(d),
       });
       repo.setItemMatchError(item.id, matchNote, this.now());
     } catch (err) {
       log.warn("tmdb movie match failed", { key, error: message(err) });
       repo.setItemMatchError(item.id, message(err), isNotFound(err) ? this.now() : item.match_attempted_at);
+    }
+  }
+
+  /** Stores the film's collection (if any) and returns what the item row keeps of it. */
+  private collectionMeta(d: TmdbMovieDetails): { collection_id: number | null; release_date: string | null; collection_checked_at: number } {
+    const c = d.belongs_to_collection ?? null;
+    if (c) this.deps.repo.upsertCollection({ id: c.id, name: c.name, poster_path: c.poster_path, backdrop_path: c.backdrop_path });
+    return { collection_id: c?.id ?? null, release_date: d.release_date || null, collection_checked_at: this.now() };
+  }
+
+  /** A film matched before collections were stored: one lookup fills in its collection and release date, nothing else. */
+  private async backfillCollection(item: ItemRow): Promise<void> {
+    const { repo, tmdb, log } = this.deps;
+    try {
+      repo.updateItemMeta(item.id, this.collectionMeta(await tmdb.movieDetails(item.tmdb_id!)));
+    } catch (err) {
+      log.warn("tmdb movie collection lookup failed", { key: item.parsed_key, error: message(err) });
+      if (isNotFound(err)) repo.updateItemMeta(item.id, { collection_checked_at: this.now() });
     }
   }
 }

@@ -80,6 +80,18 @@ export interface ItemRow {
   match_attempted_at: number | null;
   created_at: number | null;
   deleted_at: number | null;
+  /** TMDB's collection id of a film; null when it has none or is not looked up yet. */
+  collection_id: number | null;
+  release_date: string | null;
+  /** When the film's collection was looked up; null if never. */
+  collection_checked_at: number | null;
+}
+
+export interface CollectionRow {
+  id: number;
+  name: string;
+  poster_path: string | null;
+  backdrop_path: string | null;
 }
 
 export interface OverrideRow {
@@ -100,7 +112,7 @@ const SHOW_META = [
 ] as const;
 const ITEM_META = [
   "title", "year", "tmdb_id", "overview", "poster_path", "backdrop_path", "still_path", "rating", "genres",
-  "air_date", "runtime", "episode_end",
+  "air_date", "runtime", "episode_end", "collection_id", "release_date", "collection_checked_at",
 ] as const;
 const SEASON_META = ["name", "poster_path", "episode_count"] as const;
 const SHOW_NULLABLE = [...SHOW_META, "match_error", "match_attempted_at"] as const;
@@ -198,6 +210,14 @@ export class Repo {
       episodeListAll: p("SELECT * FROM items WHERE show_id = ? ORDER BY season_number, episode_number"),
       movieList: p(
         "SELECT * FROM items WHERE type = 'movie' AND category = ? AND deleted_at IS NULL ORDER BY title COLLATE NOCASE",
+      ),
+      collectionUpsert: p(
+        `INSERT INTO collections(id, name, poster_path, backdrop_path) VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, poster_path = excluded.poster_path, backdrop_path = excluded.backdrop_path`,
+      ),
+      collectionGet: p("SELECT * FROM collections WHERE id = ?"),
+      collectionMovies: p(
+        "SELECT * FROM items WHERE type = 'movie' AND category = ? AND collection_id = ? AND deleted_at IS NULL ORDER BY release_date, title COLLATE NOCASE",
       ),
       searchShows: p("SELECT * FROM shows WHERE deleted_at IS NULL AND title LIKE ? COLLATE NOCASE ORDER BY title COLLATE NOCASE"),
       searchMovies: p(
@@ -487,6 +507,19 @@ export class Repo {
 
   listMovies(category: string): ItemRow[] {
     return this.q.movieList!.all(category) as ItemRow[];
+  }
+
+  upsertCollection(c: CollectionRow): void {
+    this.q.collectionUpsert!.run(c.id, c.name, c.poster_path, c.backdrop_path);
+  }
+
+  getCollection(id: number): CollectionRow | null {
+    return (this.q.collectionGet!.get(id) as CollectionRow | null) ?? null;
+  }
+
+  /** The live films of a collection in one category, oldest release first. */
+  listCollectionMovies(category: string, collectionId: number): ItemRow[] {
+    return this.q.collectionMovies!.all(category, collectionId) as ItemRow[];
   }
 
   setItemDeleted(id: number, at: number | null): void {

@@ -257,3 +257,21 @@ test("countShows and countMovies count live rows of one category only", () => {
   expect(repo.countMovies("tv")).toBe(1);
   expect(repo.countMovies("anime")).toBe(0);
 });
+
+test("listCollectionMovies lists live films of one collection and category, oldest first", () => {
+  const repo = setup();
+  repo.upsertCollection({ id: 7, name: "Saga", poster_path: null, backdrop_path: null });
+  const film = (key: string, category: string, date: string, collection: number | null = 7) =>
+    repo.insertItem({ type: "movie", category, parsed_key: key, parsed_title: key, title: key, collection_id: collection, release_date: date }, 1);
+  const second = film("b", "movies", "2005-01-01");
+  const first = film("a", "movies", "1999-01-01");
+  const deleted = film("c", "movies", "2010-01-01");
+  film("d", "anime", "2001-01-01");
+  film("e", "movies", "2002-01-01", null);
+  repo.setItemDeleted(deleted, 5);
+  expect(repo.listCollectionMovies("movies", 7).map((m) => m.id)).toEqual([first, second]);
+  expect(repo.getCollection(7)).toEqual({ id: 7, name: "Saga", poster_path: null, backdrop_path: null });
+  expect(repo.getCollection(8)).toBeNull();
+  repo.upsertCollection({ id: 7, name: "Saga II", poster_path: "/p", backdrop_path: null });
+  expect(repo.getCollection(7)!.name).toBe("Saga II");
+});

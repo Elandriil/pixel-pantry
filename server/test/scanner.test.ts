@@ -6,7 +6,7 @@ import type { ProbeResult } from "../src/library/probe";
 import { Repo } from "../src/library/repo";
 import { Scanner, type TmdbLike } from "../src/library/scanner";
 import { Logger } from "../src/log";
-import { TmdbClient, type TmdbSeason, type TmdbTvDetails } from "../src/metadata/tmdb";
+import { TmdbClient, type TmdbMovieDetails, type TmdbSeason, type TmdbTvDetails } from "../src/metadata/tmdb";
 import type { FetchFn } from "../src/types";
 import type { Library } from "../src/config";
 import { fakeProbe, fakeTmdb, legacyLibraries, tmpDir, touch } from "./helpers";
@@ -836,4 +836,94 @@ test("override of the wrong kind is ignored", async () => {
   await ctx.scanner.scan();
   expect(ctx.tmdb.calls.searchTv).toBe(1);
   expect(ctx.repo.getShowByKey("tv:severance:")!.tmdb_id).toBe(95396);
+});
+
+function movieDetails(id: number, title: string, date: string, collection?: { id: number; name: string }): TmdbMovieDetails {
+  return {
+    id, title, release_date: date, overview: "", poster_path: null, backdrop_path: null, vote_average: 7, genres: [], runtime: 100,
+    belongs_to_collection: collection ? { ...collection, poster_path: "/c.jpg", backdrop_path: "/cb.jpg" } : null,
+  };
+}
+const HEAT = { id: 1, title: "Heat", originalTitle: null, year: 1995, popularity: 1, posterPath: null };
+
+test("a new film in a collection is stored with it, its release date and a collections row", async () => {
+  const ctx = setup();
+  ctx.tmdb.movieSearchResults = [HEAT];
+  ctx.tmdb.movieDetailsById[1] = movieDetails(1, "Heat", "1995-12-15", { id: 77, name: "Heat Collection" });
+  ctx.file("movies/Heat (1995)/Heat (1995).mkv");
+  await ctx.scanner.scan();
+
+  const m = ctx.repo.getMovieByKey("movies:heat:1995")!;
+  expect(m).toMatchObject({ collection_id: 77, release_date: "1995-12-15", collection_checked_at: ctx.clock.t });
+  expect(ctx.repo.getCollection(77)).toEqual({ id: 77, name: "Heat Collection", poster_path: "/c.jpg", backdrop_path: "/cb.jpg" });
+});
+
+test("a new film without a collection has collection_id null and is marked checked", async () => {
+  const ctx = setup();
+  ctx.tmdb.movieSearchResults = [HEAT];
+  ctx.tmdb.movieDetailsById[1] = movieDetails(1, "Heat", "");
+  ctx.file("movies/Heat (1995)/Heat (1995).mkv");
+  await ctx.scanner.scan();
+
+  const m = ctx.repo.getMovieByKey("movies:heat:1995")!;
+  expect(m).toMatchObject({ collection_id: null, release_date: null, collection_checked_at: ctx.clock.t });
+});
+
+test("an already matched film is backfilled by one movieDetails call, once, leaving its title alone", async () => {
+  const ctx = setup();
+  ctx.tmdb.movieDetailsById[1] = movieDetails(1, "Heat (TMDB)", "1995-12-15", { id: 77, name: "Heat Collection" });
+  ctx.file("movies/Heat (1995)/Heat (1995).mkv");
+  ctx.repo.insertItem(
+    { type: "movie", category: "movies", parsed_key: "movies:heat:1995", parsed_title: "Heat", title: "Heat", year: 1995, tmdb_id: 1 },
+    1,
+  );
+  await ctx.scanner.scan();
+
+  expect(ctx.tmdb.calls.movieDetails).toBe(1);
+  expect(ctx.tmdb.calls.searchMovie).toBe(0);
+  const m = ctx.repo.getMovieByKey("movies:heat:1995")!;
+  expect(m).toMatchObject({ title: "Heat", collection_id: 77, release_date: "1995-12-15", collection_checked_at: ctx.clock.t });
+
+  ctx.clock.t += 1000;
+  await ctx.scanner.scan();
+  expect(ctx.tmdb.calls.movieDetails).toBe(1);
+});
+
+test("a backfill that finds TMDB 404 marks the film checked; another error leaves it for the next scan", async () => {
+  const ctx = setup();
+  ctx.file("movies/Heat (1995)/Heat (1995).mkv");
+  ctx.repo.insertItem(
+    { type: "movie", category: "movies", parsed_key: "movies:heat:1995", parsed_title: "Heat", title: "Heat", tmdb_id: 1 },
+    1,
+  );
+  ctx.tmdb.movieDetails = async () => {
+    throw new Error("TMDB 500");
+  };
+  await ctx.scanner.scan();
+  expect(ctx.repo.getMovieByKey("movies:heat:1995")!.collection_checked_at).toBeNull();
+
+  ctx.tmdb.movieDetails = (id: number) => fakeTmdb().movieDetails(id); // no film 1 in it: TMDB 404
+  await ctx.scanner.scan();
+  expect(ctx.repo.getMovieByKey("movies:heat:1995")!.collection_checked_at).toBe(ctx.clock.t);
+});
+
+test("a film re-matched by hand ends with the new film's collection, or none", async () => {
+  const ctx = setup();
+  ctx.tmdb.movieSearchResults = [HEAT];
+  ctx.tmdb.movieDetailsById[1] = movieDetails(1, "Heat", "1995-12-15", { id: 77, name: "Heat Collection" });
+  ctx.tmdb.movieDetailsById[2] = movieDetails(2, "Other", "2001-01-01", { id: 88, name: "Other Collection" });
+  ctx.tmdb.movieDetailsById[3] = movieDetails(3, "Loner", "2003-03-03");
+  ctx.file("movies/Heat (1995)/Heat (1995).mkv");
+  await ctx.scanner.scan();
+  const id = ctx.repo.getMovieByKey("movies:heat:1995")!.id;
+
+  for (const [tmdbId, collection, date] of [[2, 88, "2001-01-01"], [3, null, "2003-03-03"]] as const) {
+    // what POST /admin/api/match does: override, tmdb_id cleared, match state cleared
+    ctx.repo.setOverride("movies:heat:1995", "movie", tmdbId);
+    ctx.repo.updateItemMeta(id, { tmdb_id: null });
+    ctx.repo.setItemMatchError(id, null, null);
+    ctx.clock.t += 1000;
+    await ctx.scanner.scan();
+    expect(ctx.repo.getItem(id)).toMatchObject({ tmdb_id: tmdbId, collection_id: collection, release_date: date, collection_checked_at: ctx.clock.t });
+  }
 });
