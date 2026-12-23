@@ -161,7 +161,6 @@ fun CardRow(
                             is Card.ShowCard -> card.show.title to card.show.poster
                             is Card.ItemCard -> card.item.title to card.item.poster
                             is Card.CollectionCard -> card.collection.title to card.collection.poster
-                    is Card.CollectionCard -> card.collection.title to card.collection.poster
                         }
                         PosterCard(name, poster, { onClick(card) }, { onLongClick(card) }, cardModifier)
                     }
