@@ -1,0 +1,8 @@
+<!-- The Pixel Pantry mark: a play button on the upper shelf, three boxes on the lower one.
+     Drawn on a 16 x 16 grid so the 16 px tray icon lands on whole pixels.
+     Derived from this file: src/tray-icon.ts (bun run icons) and, by hand, the TV app's
+     ic_launcher_foreground.xml and banner.xml. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path fill="#E5A50A" d="M5 1v6l6-3zM1 8h14v1H1zM1 14h14v1H1z"/>
+  <path fill="#E8E8EA" d="M3 11h3v3H3zM7 10h2v4H7zM10 12h3v2h-3z"/>
+</svg>

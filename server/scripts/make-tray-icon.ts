@@ -1,0 +1,120 @@
+// Draws src/tray-icon.ts from assets/icon.svg: `bun run icons`. Needs rsvg-convert (brew install librsvg).
+import { gzipSync, inflateSync } from "node:zlib";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+/** Tray sizes at 100, 125, 150, 200, 250 and 300 % display scaling. */
+const SIZES = [16, 20, 24, 32, 40, 48];
+const ACCENT = "#E5A50A";
+const BOXES = "#E8E8EA";
+
+/** Decodes an 8-bit RGBA, non-interlaced PNG (what rsvg-convert writes) into top-down RGBA rows. */
+function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const idat: Uint8Array[] = [];
+  let width = 0;
+  let height = 0;
+  for (let at = 8; at < png.length; ) {
+    const length = view.getUint32(at);
+    const type = String.fromCharCode(...png.subarray(at + 4, at + 8));
+    const data = png.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR") {
+      width = view.getUint32(at + 8);
+      height = view.getUint32(at + 12);
+      const [depth, colour, , , interlace] = data.subarray(8);
+      if (depth !== 8 || colour !== 6 || interlace !== 0) throw new Error("expected an 8-bit RGBA, non-interlaced PNG");
+    }
+    if (type === "IDAT") idat.push(data);
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * 4;
+  const rgba = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]!;
+    const row = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const left = x >= 4 ? rgba[row + x - 4]! : 0;
+      const up = y > 0 ? rgba[row - stride + x]! : 0;
+      const upLeft = x >= 4 && y > 0 ? rgba[row - stride + x - 4]! : 0;
+      let predicted = 0;
+      if (filter === 1) predicted = left;
+      else if (filter === 2) predicted = up;
+      else if (filter === 3) predicted = (left + up) >> 1;
+      else if (filter === 4) {
+        const p = left + up - upLeft;
+        const [dl, du, dul] = [Math.abs(p - left), Math.abs(p - up), Math.abs(p - upLeft)];
+        predicted = dl <= du && dl <= dul ? left : du <= dul ? up : upLeft;
+      }
+      rgba[row + x] = (raw[y * (stride + 1) + 1 + x]! + predicted) & 255;
+    }
+  }
+  return { width, height, rgba };
+}
+
+/** One icon frame as a 32-bit BMP: header, BGRA rows bottom-up, then the 1-bit transparency mask. */
+function bmpFrame(size: number, rgba: Uint8Array): Uint8Array {
+  const maskStride = Math.ceil(size / 32) * 4;
+  const out = new Uint8Array(40 + size * size * 4 + maskStride * size);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, 40, true);
+  view.setInt32(4, size, true);
+  view.setInt32(8, size * 2, true); // image and mask, stacked
+  view.setUint16(12, 1, true);
+  view.setUint16(14, 32, true);
+  view.setUint32(20, size * size * 4, true);
+  const mask = 40 + size * size * 4;
+  for (let y = 0; y < size; y++) {
+    const flipped = size - 1 - y;
+    for (let x = 0; x < size; x++) {
+      const from = (y * size + x) * 4;
+      const to = 40 + (flipped * size + x) * 4;
+      const alpha = rgba[from + 3]!;
+      // A clear pixel carries no colour, so the file does not depend on what the renderer left there.
+      if (alpha === 0) out[mask + flipped * maskStride + (x >> 3)]! |= 0x80 >> (x & 7);
+      else out.set([rgba[from + 2]!, rgba[from + 1]!, rgba[from]!, alpha], to);
+    }
+  }
+  return out;
+}
+
+function ico(frames: { size: number; data: Uint8Array }[]): Uint8Array {
+  const head = new Uint8Array(6 + frames.length * 16);
+  const view = new DataView(head.buffer);
+  view.setUint16(2, 1, true);
+  view.setUint16(4, frames.length, true);
+  let offset = head.length;
+  frames.forEach((f, i) => {
+    const e = 6 + i * 16;
+    head[e] = f.size;
+    head[e + 1] = f.size;
+    view.setUint16(e + 4, 1, true);
+    view.setUint16(e + 6, 32, true);
+    view.setUint32(e + 8, f.data.length, true);
+    view.setUint32(e + 12, offset, true);
+    offset += f.data.length;
+  });
+  return Buffer.concat([head, ...frames.map((f) => f.data)]);
+}
+
+// On a light taskbar the pale boxes would vanish, so the tray mark is one colour.
+const svg = (await Bun.file(join(ROOT, "assets/icon.svg")).text()).replaceAll(BOXES, ACCENT);
+
+const frames = [];
+for (const size of SIZES) {
+  const child = Bun.spawn(["rsvg-convert", "-w", String(size), "-h", String(size)], { stdin: new Blob([svg]), stdout: "pipe" });
+  const png = new Uint8Array(await new Response(child.stdout).arrayBuffer());
+  if ((await child.exited) !== 0) throw new Error("rsvg-convert failed");
+  const { width, height, rgba } = decodePng(png);
+  if (width !== size || height !== size) throw new Error(`asked for ${size} px, got ${width} x ${height}`);
+  frames.push({ size, data: bmpFrame(size, rgba) });
+}
+
+const packed = gzipSync(ico(frames), { level: 9 }).toString("base64");
+await Bun.write(
+  join(ROOT, "src/tray-icon.ts"),
+  `// Generated by scripts/make-tray-icon.ts from assets/icon.svg (bun run icons). Do not edit.\n` +
+    `/** tray.ico, gzipped and base64-encoded: frames of ${SIZES.join(", ")} px. */\n` +
+    `export const TRAY_ICO_GZ_BASE64 =\n  "${packed}";\n`,
+);
+console.log(`src/tray-icon.ts: ${SIZES.length} frames, ${packed.length} characters`);

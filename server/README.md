@@ -11,7 +11,7 @@ bun test             # full test suite
 bunx tsc --noEmit    # type check
 ```
 
-Layout: `src/` (server code: `http/`, `library/`, `metadata/`, `subtitles/`, `playback/`, `db/`, `fs/`), `src/http/admin/` (`index.html`, `admin.css`, `logic.js`, `admin.js`: the admin page, embedded in the exe and served as one document), `test/`, `scripts/` (packaging).
+Layout: `src/` (server code: `http/`, `library/`, `metadata/`, `subtitles/`, `playback/`, `db/`, `fs/`), `src/http/admin/` (`index.html`, `admin.css`, `logic.js`, `admin.js`: the admin page, embedded in the exe and served as one document), `test/`, `scripts/` (packaging), `assets/icon.svg` (the app's mark; `bun run icons` redraws the tray icon in `src/tray-icon.ts` from it, needs `rsvg-convert`).
 
 Notes for the TV client (progress reporting, URLs, subtitle ids, address check): `docs/tv-client-notes.md`.
 

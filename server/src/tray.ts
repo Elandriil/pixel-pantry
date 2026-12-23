@@ -1,7 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import type { Logger } from "./log";
 import { dataDir as defaultDataDir } from "./paths";
+import { TRAY_ICO_GZ_BASE64 } from "./tray-icon";
+
+/** The tray icon as an .ico file: the shelf mark in amber, one frame per tray size. */
+export function trayIconBytes(): Uint8Array {
+  return new Uint8Array(gunzipSync(Buffer.from(TRAY_ICO_GZ_BASE64, "base64")));
+}
 
 /** Windows tray icon. Runs as a hidden PowerShell child and talks back to the server over HTTP. */
 export const TRAY_SCRIPT = String.raw`param(
@@ -10,9 +17,18 @@ export const TRAY_SCRIPT = String.raw`param(
 )
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
+# powershell.exe is DPI-virtualised: it would report a 16 px tray icon on every display and Windows would
+# stretch that. Once DPI-aware it gets the real size (24 px at 150 %). Must run before any window exists.
+try {
+  Add-Type -Namespace PixelPantry -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+  [PixelPantry.Dpi]::SetProcessDPIAware() | Out-Null
+} catch {}
+
 $base = "http://localhost:$Port"
 $icon = New-Object System.Windows.Forms.NotifyIcon
-$icon.Icon = [System.Drawing.SystemIcons]::Application
+# tray.ico is written next to this script; the frame that matches the tray's size is used unscaled.
+try { $icon.Icon = New-Object System.Drawing.Icon((Join-Path $DataDir "tray.ico"), [System.Windows.Forms.SystemInformation]::SmallIconSize) }
+catch { $icon.Icon = [System.Drawing.SystemIcons]::Application }
 # Em dash from its code point: Windows PowerShell reads a BOM-less .ps1 as ANSI.
 $icon.Text = "Pixel Pantry $([char]0x2014) running on port $Port"
 
@@ -77,6 +93,7 @@ export function startTray(port: number, log: Logger, opts: TrayOptions = {}): { 
     mkdirSync(dir, { recursive: true });
     const script = join(dir, "tray.ps1");
     writeFileSync(script, TRAY_SCRIPT);
+    writeFileSync(join(dir, "tray.ico"), trayIconBytes());
     const child = spawn(
       ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script, "-Port", String(port), "-DataDir", dir],
       { stdout: "ignore", stderr: "ignore" },
