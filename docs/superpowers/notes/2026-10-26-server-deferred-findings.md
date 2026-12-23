@@ -66,3 +66,31 @@ Collected from the execution ledger of docs/superpowers/plans/2026-10-26-pixel-p
    - From the Mac as a stand-in for the TV, over the network: pairing with the code, `GET /api/app`, and `GET /api/app/apk` (the 26 MB file arrived with the announced size and SHA-256); `GET /api/ping` answers 204 with the token and 401 without; the admin page answers 403 from another machine.
    - Not checked there, and not checkable: that Windows really stays awake. The VM's firmware has no sleep states (`powercfg /a`), and Windows' idle countdown (`SYSTEM_POWER_INFORMATION.TimeRemaining`) read 0 whether the server was holding or not, so it shows nothing. Item 6 on the real PC is the only proof of that. Item 3 is still worth its two minutes on the PC, but is no longer the first time the exe runs on Windows.
    - Seen once and not explained: while scripts were loading the VM, the server took 5 to 15 seconds to answer a request several times. In quiet periods it answered in well under a second, also after a minute of silence, and no slower than the October build beside it. If the TV ever hangs for seconds on the first action after a pause on the real PC, report it.
+
+## After the library round (2026-12-23)
+
+Missing episodes, genre filter, random movie and movie collections: design `docs/superpowers/specs/2026-12-23-library-browsing-design.md`, plan `docs/superpowers/plans/2026-12-23-library-browsing.md`, commits `4d6eb64..acb5a45`. The TV side of this round is in `docs/superpowers/notes/2026-10-26-tv-deferred-findings.md`.
+
+### Decided while building (the owner can overrule any of these)
+- A show hidden because all its files are gone still counts for missing episodes when at least one of its episodes was watched. A show deleted whole with nothing watched is not listed. The plan had left hidden shows out altogether, which the design contradicts; the final review caught it. One condition in `COUNTS_FOR_MISSING` (`server/src/library/missing.ts`) decides this.
+- Collection cards exist only in Movies. Films of one collection under Anime stay single cards (`catalog.ts`, the `category === "movies"` check).
+- The random film is never the one just shown while another exists, even when that means offering a watched film.
+- A film without a TMDB match is never part of a collection, whatever its `collection_id` column still says.
+- A season TMDB answers 404 for is asked again on every hourly check (errors are not cached).
+
+### Not fixed on purpose
+- "Check now" can be answered from the server's 12-hour TMDB cache and still says "Last checked just now".
+- One show whose TMDB request fails (not a 404) ends the check for every show after it, at the same place each hour. After a hand re-match to a show with fewer seasons, the old `seasons` rows stay and their 404 is logged every hour.
+- A check asked for while one is running is dropped (a scan that ends during a long check; the next hourly run covers it).
+- A film matched before TMDB put it in a collection never joins that collection later (`collection_checked_at` is set once).
+- If TMDB hangs during the first scan after the update, each already matched film waits out the 20-second timeout while its collection is looked up.
+- An open admin tab does not refresh "Missing episodes" or its menu count after the hourly check or at midnight; it does at the end of a scan and when the view is opened.
+- Admin page, keyboard only: pressing "Ignore" rebuilds the list and focus goes to the page.
+- A library folder that exists but is empty or half-mounted (or disappears while it is being read) has its files marked deleted, as before this round. With the first decision above, every followed show in it then lists everything after its newest watched episode until the files are back. A folder that is missing altogether keeps its files.
+- After a hand re-match of a show that once absorbed a duplicate, the old duplicate can show up as a show of its own with missing episodes (needs the same episode watched in both, and no files left). "Ignore" removes it.
+
+### Owner checklist for this round
+1. After putting the new exe on the PC: `data/logs/server.log` shows the scan, then the first check of the episode lists. With a few hundred shows the first check takes some minutes (one TMDB request per show and per season from the first one on the disk).
+2. Admin page, "Missing episodes": go through the list against what you know. Wrong entries tell the most: a show listed with dozens of episodes (numbering that does not line up, or an old stray file that pulled the starting point back), a show you follow that is absent (it may be one whose numbering could not be trusted: those are left out without a word), an anime with absolute numbering.
+3. Movies on the TV after the first scan: collections appear as one card once two of their films are on the disk; posters and backdrops of the collection card and page were never seen with real images.
+4. Not checked anywhere: real TMDB answers (the emulator check wrote the data into a test database by hand), the "Checking…" state of "Check now", Search in the 0.1.54 app against the new server.

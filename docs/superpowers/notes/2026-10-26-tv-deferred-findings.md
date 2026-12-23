@@ -45,3 +45,24 @@ Collected from the execution ledger of docs/superpowers/plans/2026-10-26-pixel-p
 14. App self-update, Android's confirmation with the remote: "Do you want to update this app?" with Update and Cancel. On the emulator Cancel is focused; LEFT then OK installs. Note which button the Bravia focuses. Cancel ends in the toast "Update cancelled" and the app carries on. HOME during the confirmation and back to the app from the launcher shows the confirmation again; if the app ever sits on "Installing…" with no confirmation in sight, BACK leaves it (the update can be started again from Settings).
 15. App self-update, after the install: on the Android TV 14 emulator the app did not come back by itself; the launcher was shown (Android blocked the start from the "package replaced" broadcast: `BAL_BLOCK` in logcat) and opening the app from there showed the new version. Record what the Bravia does.
 16. App self-update, afterwards: the app opens on Home without the connect or PIN screen (address and pairing survived), shows no update dialog, and Settings says the new version without an "Update to" row.
+
+## After the library round (2026-12-23)
+
+Genre chips, "Random movie" / "Another one", the collection card and page, and the missing line on the show page (commits `8a8f4c5..acb5a45`). Checked on the Android TV 14 emulator with a hand-seeded library and no posters; not on the Bravia.
+
+### Not fixed on purpose
+- After the delete that leaves a collection with one film, the app returns to Movies and focus can sit on the sidebar instead of a card (the card it aims for is usually not on screen in a real library). The same happens after "Delete from PC" on a card deep in an "All" grid. One RIGHT press gets back. On the collection page itself focus stays on the neighbouring film.
+- Deleting the last title of the chosen genre drops the genre and loses focus to the sidebar.
+- If a rescan removes the card that last had focus while you are in the sidebar or on the chips, focus jumps into the rows.
+- After "Another one" focus is on Play, so offering several films in a row takes RIGHT, RIGHT, OK each time.
+- UP from the cards lands on the first chip, not on the chosen one. The chosen chip is marked by colour only.
+- The chip row has a fixed height; with a larger system font the chips would be clipped.
+- The missing line on the show page is cut without "…" if it ever exceeds one line (it holds at most three ranges).
+- A collection card opened after its collection has already dissolved could, with a very fast answer, stay on the loading screen; BACK leaves it.
+- Without a poster the small film picture on the collection page wraps the title in the middle of a word.
+
+### Real-TV checklist, continued
+17. TV Shows, Anime and Movies: the chips are on screen when the section opens, focus is on a card, UP reaches the chips, DOWN returns to the card. A genre with "&" in its name ("Sci-Fi & Fantasy") narrows the page. The choice is still there after visiting another section and gone after the app is closed.
+18. Movies: "Random movie" opens a film page with "Another one"; BACK from any offered film lands on Movies.
+19. A collection card: poster, name, "3 films" and the unwatched count in the strip above the rows; long-press shows only "Mark all watched" / "Mark all unwatched". The collection page: films in release order, the main button names the first unwatched film, OK on a film opens its page with Movies marked in the sidebar.
+20. A show with missing episodes: the line "N episodes not on the PC: …" under the facts line, on one line.
