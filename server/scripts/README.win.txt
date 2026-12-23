@@ -62,6 +62,8 @@ The admin page afterwards
 - Missing episodes: the episodes of your shows that have aired but are not on
   this PC and that you have not watched, per show, as ranges such as
   S02E05-E08. Nothing from before the first episode you ever had is listed.
+  A show whose episodes you all watched and deleted still lists the ones
+  that aired since; a show deleted without anything watched is not listed.
   "Copy" copies a show's list, "Ignore" hides a show (it moves to "Ignored
   shows", where "Watch again" brings it back), and "Check now" asks again at
   once. The list also updates by itself after every scan and every hour. The
