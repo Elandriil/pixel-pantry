@@ -70,6 +70,7 @@ class SearchViewModel(private val api: ApiClient) : ViewModel() {
         val event = when (card) {
             is Card.ShowCard -> NavEvent.Show(card.show.id)
             is Card.ItemCard -> NavEvent.Movie(card.item.id)
+            is Card.CollectionCard -> return // Search never carries collection cards
         }
         _navEvents.tryEmit(event)
     }

@@ -54,8 +54,16 @@ class ApiClient(private val http: OkHttpClient, private val json: Json) : Update
     suspend fun pair(candidate: String, pin: String): PairResponse =
         execute("POST", "/api/pair", body { put("pin", pin) }, emptyList(), PairResponse.serializer(), candidate, authorize = false)
     suspend fun home(): CategoryPage = get("/api/home")
+
+    /** A section's page; asks for collections (the server groups them in Movies, an older one ignores the ask). */
     suspend fun category(c: String, genre: String? = null): CategoryPage =
-        get("/api/categories/$c", *listOfNotNull(genre?.let { "genre" to it }).toTypedArray())
+        get("/api/categories/$c", *listOfNotNull(genre?.let { "genre" to it }, "collections" to "1").toTypedArray())
+
+    suspend fun collection(category: String, id: Int): CollectionDetail = get("/api/categories/$category/collections/$id")
+
+    suspend fun setCollectionWatched(category: String, id: Int, watched: Boolean) {
+        send<JsonElement>("POST", "/api/categories/$category/collections/$id/watched", body { put("watched", watched) })
+    }
 
     /** A random film for the "Random movie" button; null when there is none to pick (404). */
     suspend fun randomMovie(genre: String?, not: Int?): ItemSummary? = try {

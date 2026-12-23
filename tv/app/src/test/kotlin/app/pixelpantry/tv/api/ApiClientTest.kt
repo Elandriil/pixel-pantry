@@ -75,13 +75,41 @@ class ApiClientTest {
     @Test fun categoryWithAGenreEncodesItAsAQueryValue() = runTest {
         reply("""{"category":"tv","rows":[],"genres":[{"name":"Sci-Fi & Fantasy","count":7},{"name":"Drama","count":3}],"random":false}""")
         val page = client.category("tv", "Sci-Fi & Fantasy")
-        assertEquals("/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy", server.takeRequest().path)
+        assertEquals("/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy&collections=1", server.takeRequest().path)
         assertEquals(listOf(GenreCount("Sci-Fi & Fantasy", 7), GenreCount("Drama", 3)), page.genres)
         reply("""{"category":"tv","rows":[]}""")
         val older = client.category("tv")
-        assertEquals("/api/categories/tv", server.takeRequest().path)
+        assertEquals("/api/categories/tv?collections=1", server.takeRequest().path)
         assertNull(older.genres)
         assertFalse(older.random)
+    }
+
+    private val collection = """{"id":119,"category":"movies","title":"The Lord of the Rings Collection","poster":"/img/c.jpg","backdrop":null,"filmCount":3,"unwatchedCount":1,"addedAt":9}"""
+
+    @Test fun aCollectionCardDecodesAndCategoryAsksForCollections() = runTest {
+        reply("""{"category":"movies","rows":[{"key":"all","title":"All","cards":[{"kind":"collection","collection":$collection}]}]}""")
+        val page = client.category("movies")
+        assertEquals("/api/categories/movies?collections=1", server.takeRequest().path)
+        val card = page.rows.single().cards.single() as Card.CollectionCard
+        assertEquals(CollectionSummary(119, "movies", "The Lord of the Rings Collection", "/img/c.jpg", null, 3, 1, 9), card.collection)
+    }
+
+    @Test fun collectionRequestsItsPageAndDecodesIt() = runTest {
+        reply("""{"collection":$collection,"films":[$item,$item],"resume":$item}""")
+        val detail = client.collection("movies", 119)
+        assertEquals("/api/categories/movies/collections/119", server.takeRequest().path)
+        assertEquals(119, detail.collection.id)
+        assertEquals(2, detail.films.size)
+        assertEquals(7, detail.resume.id)
+    }
+
+    @Test fun setCollectionWatchedPostsTheFlag() = runTest {
+        reply("""{"ok":true}""")
+        client.setCollectionWatched("movies", 119, true)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/categories/movies/collections/119/watched", request.path)
+        assertEquals("""{"watched":true}""", request.body.readUtf8())
     }
 
     @Test fun randomMovieSendsGenreAndNotOnlyWhenSetAndReturnsNullOn404() = runTest {

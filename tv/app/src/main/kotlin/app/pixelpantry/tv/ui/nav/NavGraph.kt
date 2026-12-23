@@ -30,6 +30,8 @@ import app.pixelpantry.tv.ui.components.ImageSource
 import app.pixelpantry.tv.ui.components.LocalImageSource
 import app.pixelpantry.tv.ui.components.SidebarEntry
 import app.pixelpantry.tv.ui.components.ToastHost
+import app.pixelpantry.tv.ui.collection.CollectionScreen
+import app.pixelpantry.tv.ui.collection.CollectionViewModel
 import app.pixelpantry.tv.ui.connect.ConnectScreen
 import app.pixelpantry.tv.ui.connect.ConnectViewModel
 import app.pixelpantry.tv.ui.history.HistoryScreen
@@ -56,6 +58,7 @@ object Routes {
     const val CONNECT = "connect?change={change}&pair={pair}"
     const val HOME = "home/{category}"
     const val SHOW = "show/{id}"
+    const val COLLECTION = "collection/{category}/{id}"
     /** `random=true`: opened by "Random movie" (the page has "Another one"); `genre`: the genre that pick was made in. */
     const val MOVIE = "movie/{id}?random={random}&genre={genre}"
     const val PLAYER = "player/{itemId}?fromStart={fromStart}"
@@ -70,6 +73,7 @@ object Routes {
     fun pair(address: String) = "connect?change=true&pair=${android.net.Uri.encode(address)}"
     fun home(category: String) = "home/$category"
     fun show(id: Int) = "show/$id"
+    fun collection(category: String, id: Int) = "collection/$category/$id"
     fun movie(id: Int, random: Boolean = false, genre: String? = null) =
         "movie/$id?random=$random" + (genre?.let { "&genre=${android.net.Uri.encode(it)}" } ?: "")
     fun player(itemId: Int, fromStart: Boolean = false) = "player/$itemId?fromStart=$fromStart"
@@ -136,6 +140,7 @@ fun NavGraph(container: AppContainer) {
             is HomeViewModel.NavEvent.Player -> Routes.player(event.itemId)
             is HomeViewModel.NavEvent.Movie -> Routes.movie(event.itemId, event.random, event.genre)
             is HomeViewModel.NavEvent.Show -> Routes.show(event.showId)
+            is HomeViewModel.NavEvent.Collection -> Routes.collection(event.category, event.id)
         }
         nav.navigate(route) { launchSingleTop = true }
     }
@@ -152,6 +157,17 @@ fun NavGraph(container: AppContainer) {
                 popUpTo(Routes.MOVIE) { inclusive = true }
                 launchSingleTop = true
             }
+        }
+    }
+
+    /** Collection page events, with the same resumed guard as [open]. */
+    fun onCollectionEvent(entry: NavBackStackEntry, event: CollectionViewModel.NavEvent) {
+        if (!entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        when (event) {
+            is CollectionViewModel.NavEvent.Player ->
+                nav.navigate(Routes.player(event.itemId, event.fromStart)) { launchSingleTop = true }
+            is CollectionViewModel.NavEvent.Movie -> nav.navigate(Routes.movie(event.itemId)) { launchSingleTop = true }
+            CollectionViewModel.NavEvent.Back -> nav.popBackStack()
         }
     }
 
@@ -235,6 +251,26 @@ fun NavGraph(container: AppContainer) {
                 }
                 composable(Routes.SHOW, arguments = listOf(navArgument("id") { type = NavType.IntType })) {
                     DetailPage(it, showId = it.arguments?.getInt("id") ?: 0, movieItemId = null)
+                }
+                composable(
+                    Routes.COLLECTION,
+                    arguments = listOf(
+                        navArgument("category") { type = NavType.StringType },
+                        navArgument("id") { type = NavType.IntType },
+                    ),
+                ) { backStack ->
+                    val category = backStack.arguments?.getString("category").orEmpty()
+                    val id = backStack.arguments?.getInt("id") ?: 0
+                    val vm: CollectionViewModel = viewModel(
+                        key = "collection:$category:$id",
+                        factory = CollectionViewModel.Factory(
+                            container.api, category, id, container.toaster, container.collectionStrings, container::reconnect,
+                        ),
+                    )
+                    val selected = remember(backStack) { sidebarEntryForPrevious(nav.previousBackStackEntry) }
+                    Shell(selected, reselect = true) {
+                        CollectionScreen(vm, onNavigate = { event -> onCollectionEvent(backStack, event) }, onChangeServer = ::changeServer)
+                    }
                 }
                 composable(
                     Routes.MOVIE,

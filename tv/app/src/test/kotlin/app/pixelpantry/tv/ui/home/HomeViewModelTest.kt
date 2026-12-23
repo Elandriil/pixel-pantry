@@ -1,6 +1,8 @@
 package app.pixelpantry.tv.ui.home
 
 import app.pixelpantry.tv.api.ApiClient
+import app.pixelpantry.tv.api.Card
+import app.pixelpantry.tv.api.CollectionSummary
 import app.pixelpantry.tv.library.LibraryScanner
 import app.pixelpantry.tv.ui.components.Toaster
 import app.pixelpantry.tv.ui.components.key
@@ -52,6 +54,7 @@ class HomeViewModelTest {
     private var homeBody: () -> MockResponse = { json(homeFixture) }
     private var tvBody: String = tvFixture
     private var randomBody: () -> MockResponse = { json(randomItem) }
+    private var withCollection = false
     private val genreMemory = GenreMemory()
     private var writeReply: () -> MockResponse = { json("""{"ok":true,"trashed":["a.mkv"]}""") }
     private val writeBodies = ConcurrentLinkedQueue<String>()
@@ -74,12 +77,13 @@ class HomeViewModelTest {
                     "/api/shows/1/watched", "/api/items/20/watched" -> writeReply()
                     "/api/shows/1" -> if (request.method == "DELETE") writeReply() else json(showDetail)
                     "/api/movies/20" -> writeReply()
-                    "/api/categories/tv" -> json(tvBody)
-                    "/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy" -> json(tvGenreFixture)
-                    "/api/categories/tv?genre=Western" -> json(tvBody)
-                    "/api/categories/anime" -> json(tvFixture)
-                    "/api/categories/movies" -> json(moviesFixture)
-                    "/api/categories/movies?genre=Drama" -> json(moviesFixture)
+                    "/api/categories/tv?collections=1" -> json(tvBody)
+                    "/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy&collections=1" -> json(tvGenreFixture)
+                    "/api/categories/tv?genre=Western&collections=1" -> json(tvBody)
+                    "/api/categories/anime?collections=1" -> json(tvFixture)
+                    "/api/categories/movies?collections=1" -> json(if (withCollection) moviesWithCollectionFixture else moviesFixture)
+                    "/api/categories/movies/collections/119/watched" -> writeReply()
+                    "/api/categories/movies?genre=Drama&collections=1" -> json(moviesFixture)
                     "/api/movies/random", "/api/movies/random?genre=Drama" -> randomBody()
                     "/api/scan" -> json("""{"status":${status("scanning")}}""").setResponseCode(202)
                     "/api/scan/status" -> {
@@ -146,7 +150,7 @@ class HomeViewModelTest {
         val vm = newVm(category = "tv")
         val loaded = vm.loaded()
         assertEquals(listOf("recent", "all"), loaded.rows.map { it.key })
-        assertEquals(listOf("GET /api/categories/tv"), requests.toList())
+        assertEquals(listOf("GET /api/categories/tv?collections=1"), requests.toList())
     }
 
     @Test fun emptyLibraryIsLoadedWithNoRowsAndNoFocus() = runTest {
@@ -203,7 +207,7 @@ class HomeViewModelTest {
 
         home.rescan()
         tv.rescan()
-        awaitRealTime { homeLoads.get() == 2 && requests.count { it == "GET /api/categories/tv" } == 2 }
+        awaitRealTime { homeLoads.get() == 2 && requests.count { it == "GET /api/categories/tv?collections=1" } == 2 }
 
         assertEquals(1, requests.count { it == "POST /api/scan" })
     }
@@ -342,6 +346,34 @@ class HomeViewModelTest {
         assertEquals(HomeViewModel.CardTarget.Show(1, "Severance", watched = false), vm.menuTarget(card(vm, "item:7")))
     }
 
+    @Test fun aCollectionCardOpensItsPageAndHasAMarkAllMenu() = runTest {
+        withCollection = true
+        val vm = newVm("movies")
+        vm.loaded()
+        val events = mutableListOf<NavEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.navEvents.toList(events) }
+        val card = card(vm, "collection:119")
+        vm.open(card)
+        assertEquals(listOf<NavEvent>(NavEvent.Collection("movies", 119)), events)
+        assertEquals(
+            HomeViewModel.CardTarget.Collection(119, "movies", "The Lord of the Rings Collection", watched = false),
+            vm.menuTarget(card),
+        )
+        val done = Card.CollectionCard(ApiClient.defaultJson.decodeFromString(CollectionSummary.serializer(), allWatchedCollection))
+        assertEquals(true, (vm.menuTarget(done) as HomeViewModel.CardTarget.Collection).watched)
+    }
+
+    @Test fun markCollectionWatchedPostsThenReloads() = runTest {
+        withCollection = true
+        val vm = newVm("movies")
+        vm.loaded()
+        vm.markCollectionWatched("movies", 119, watched = true)
+        awaitRealTime { requests.count { it == "GET /api/categories/movies?collections=1" } == 2 }
+        assertTrue("POST /api/categories/movies/collections/119/watched" in requests)
+        assertTrue(writeBodies.any { it.contains("\"watched\":true") })
+        settle()
+    }
+
     @Test fun markShowWatchedPostsThenReloads() = runTest {
         val vm = newVm()
         vm.loaded()
@@ -430,7 +462,7 @@ class HomeViewModelTest {
         vm.loaded()
         vm.selectGenre("Sci-Fi & Fantasy")
         val chosen = withContext(Dispatchers.Default) { withTimeout(5_000) { vm.state.first { it is UiState.Loaded && it.genre != null } } } as UiState.Loaded
-        assertTrue("GET /api/categories/tv?genre=Sci-Fi%20%26%20Fantasy" in requests)
+        assertTrue("GET /api/categories/tv?genre=Sci-Fi%20%26%20Fantasy&collections=1" in requests)
         assertEquals("Sci-Fi & Fantasy", chosen.genre)
         assertEquals(listOf("all"), chosen.rows.map { it.key })
         assertEquals("Sci-Fi & Fantasy", genreMemory.get("tv"))
@@ -438,11 +470,11 @@ class HomeViewModelTest {
         requests.clear()
         val second = newVm("tv")
         assertEquals("Sci-Fi & Fantasy", second.loaded().genre)
-        assertEquals(listOf("GET /api/categories/tv?genre=Sci-Fi%20%26%20Fantasy"), requests.toList())
+        assertEquals(listOf("GET /api/categories/tv?genre=Sci-Fi%20%26%20Fantasy&collections=1"), requests.toList())
 
         requests.clear()
         assertEquals(null, newVm("anime").loaded().genre)
-        assertEquals(listOf("GET /api/categories/anime"), requests.toList())
+        assertEquals(listOf("GET /api/categories/anime?collections=1"), requests.toList())
     }
 
     @Test fun allClearsTheChosenGenre() = runTest {
@@ -452,7 +484,7 @@ class HomeViewModelTest {
         assertEquals("Sci-Fi & Fantasy", vm.loaded().genre)
         requests.clear()
         vm.selectGenre(null)
-        awaitRealTime { "GET /api/categories/tv" in requests }
+        awaitRealTime { "GET /api/categories/tv?collections=1" in requests }
         assertEquals(null, genreMemory.get("tv"))
         withContext(Dispatchers.Default) { withTimeout(5_000) { vm.state.first { it is UiState.Loaded && it.genre == null } } }
     }
@@ -461,7 +493,7 @@ class HomeViewModelTest {
         tvBody = tvWithGenres
         genreMemory.set("tv", "Western")
         val vm = newVm("tv")
-        awaitRealTime { requests.toList() == listOf("GET /api/categories/tv?genre=Western", "GET /api/categories/tv") }
+        awaitRealTime { requests.toList() == listOf("GET /api/categories/tv?genre=Western&collections=1", "GET /api/categories/tv?collections=1") }
         assertEquals(null, genreMemory.get("tv"))
         assertEquals(null, vm.loaded().genre)
     }
@@ -513,6 +545,10 @@ class HomeViewModelTest {
         val tvWithGenres = tvFixture.trimEnd().removeSuffix("}") + ""","genres":$genres3}"""
         val tvGenreFixture = """{"category":"tv","genres":$genres3,"rows":[
             {"key":"all","title":"Sci-Fi & Fantasy","cards":[{"kind":"show","show":$show}]}]}"""
+        val collection = """{"id":119,"category":"movies","title":"The Lord of the Rings Collection","filmCount":3,"unwatchedCount":1,"addedAt":9}"""
+        val allWatchedCollection = collection.replace("\"unwatchedCount\":1", "\"unwatchedCount\":0")
+        val moviesWithCollectionFixture = """{"category":"movies","rows":[
+            {"key":"all","title":"All","cards":[{"kind":"collection","collection":$collection},{"kind":"item","item":$movie}]}]}"""
         val moviesFixture = tvFixture.replace("\"tv\"", "\"movies\"").trimEnd().removeSuffix("}") + ""","genres":$genres3,"random":true}"""
     }
 }

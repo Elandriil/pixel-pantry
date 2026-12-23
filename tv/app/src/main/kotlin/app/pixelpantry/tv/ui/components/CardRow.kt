@@ -34,6 +34,7 @@ private val RowVerticalPadding = 12.dp
 fun Card.key(): String = when (this) {
     is Card.ShowCard -> "show:${show.id}"
     is Card.ItemCard -> "item:${item.id}"
+    is Card.CollectionCard -> "collection:${collection.id}"
 }
 
 /** Keeps the focused card about 15 % from the row's leading edge while scrolling. */
@@ -110,6 +111,7 @@ fun CardGridRow(
                 val (name, poster) = when (card) {
                     is Card.ShowCard -> card.show.title to card.show.poster
                     is Card.ItemCard -> card.item.title to card.item.poster
+                    is Card.CollectionCard -> card.collection.title to card.collection.poster
                 }
                 PosterCard(name, poster, { onClick(card) }, { onLongClick(card) }, cardModifier)
             }
@@ -158,6 +160,8 @@ fun CardRow(
                         val (name, poster) = when (card) {
                             is Card.ShowCard -> card.show.title to card.show.poster
                             is Card.ItemCard -> card.item.title to card.item.poster
+                            is Card.CollectionCard -> card.collection.title to card.collection.poster
+                    is Card.CollectionCard -> card.collection.title to card.collection.poster
                         }
                         PosterCard(name, poster, { onClick(card) }, { onLongClick(card) }, cardModifier)
                     }

@@ -85,7 +85,7 @@ private val PosterWidth = 180.dp
  * This spec scrolls only as far as needed to reveal an element that is out of view.
  */
 @OptIn(ExperimentalFoundationApi::class)
-private object MinimalBringIntoViewSpec : BringIntoViewSpec {
+internal object MinimalBringIntoViewSpec : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val trailing = offset + size
         return when {
@@ -252,7 +252,7 @@ private fun Page(
 }
 
 @Composable
-private fun Backdrop(path: String?, modifier: Modifier) {
+internal fun Backdrop(path: String?, modifier: Modifier) {
     val background = MaterialTheme.colorScheme.background
     Box(modifier) {
         if (path != null) RemoteImage(path = path, fallbackText = null, modifier = Modifier.fillMaxSize())

@@ -92,6 +92,18 @@ fun HomeScreen(
 /** Long-press OK / MENU on a card: mark the whole show (or the movie) watched or unwatched, or delete it. */
 @Composable
 private fun CardMenu(target: HomeViewModel.CardTarget, vm: HomeViewModel, onDismiss: () -> Unit) {
+    if (target is HomeViewModel.CardTarget.Collection) {
+        // A whole collection has no delete: its films are deleted one by one from their own pages.
+        ActionMenu(
+            items = listOf(
+                MenuItem(stringResource(if (target.watched) R.string.menu_mark_all_unwatched else R.string.menu_mark_all_watched)) {
+                    vm.markCollectionWatched(target.category, target.id, !target.watched)
+                },
+            ),
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val mark = when (target) {
         is HomeViewModel.CardTarget.Show -> MenuItem(
             stringResource(if (target.watched) R.string.menu_mark_show_unwatched else R.string.menu_mark_show_watched),
@@ -99,6 +111,7 @@ private fun CardMenu(target: HomeViewModel.CardTarget, vm: HomeViewModel, onDism
         is HomeViewModel.CardTarget.Movie -> MenuItem(
             stringResource(if (target.watched) R.string.menu_mark_unwatched else R.string.menu_mark_watched),
         ) { vm.markMovieWatched(target.id, !target.watched) }
+        is HomeViewModel.CardTarget.Collection -> return // handled above
     }
     ActionMenu(
         items = listOf(mark, MenuItem(stringResource(R.string.menu_delete_from_pc)) { vm.requestDelete(target) }),

@@ -90,6 +90,15 @@
     <string name="show_retry">Retry</string>
     <string name="menu_mark_show_watched">Mark show watched</string>
     <string name="menu_mark_show_unwatched">Mark show unwatched</string>
+    <plurals name="collection_films">
+        <item quantity="one">%1$d film</item>
+        <item quantity="other">%1$d films</item>
+    </plurals>
+    <string name="collection_unwatched">%1$d unwatched</string>
+    <string name="collection_play">Play %1$s</string>
+    <string name="collection_resume">Resume %1$s</string>
+    <string name="menu_mark_all_watched">Mark all watched</string>
+    <string name="menu_mark_all_unwatched">Mark all unwatched</string>
     <string name="menu_mark_watched">Mark watched</string>
     <string name="menu_mark_unwatched">Mark unwatched</string>
     <string name="menu_play_from_start">Play from start</string>

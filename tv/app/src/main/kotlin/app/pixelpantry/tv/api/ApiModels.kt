@@ -47,6 +47,19 @@ data class ShowSummary(
     val addedAt: Long = 0,
 )
 
+/** The films of one TMDB collection, shown as a single card in Movies. */
+@Serializable
+data class CollectionSummary(
+    val id: Int,
+    val category: String,
+    val title: String,
+    val poster: String? = null,
+    val backdrop: String? = null,
+    val filmCount: Int,
+    val unwatchedCount: Int,
+    val addedAt: Long = 0,
+)
+
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -58,6 +71,11 @@ sealed class Card {
     @Serializable
     @SerialName("item")
     data class ItemCard(val item: ItemSummary, val reason: String? = null) : Card() // "resume" | "next"
+
+    /** Only in the "all" row of Movies, and only when the request asked for `collections=1`. */
+    @Serializable
+    @SerialName("collection")
+    data class CollectionCard(val collection: CollectionSummary) : Card()
 }
 
 @Serializable
@@ -92,6 +110,10 @@ data class ShowDetail(
     /** Aired episodes not on the disk; absent when none (and from older servers). */
     val missing: MissingSummary? = null,
 )
+
+/** `GET /api/categories/:category/collections/:id`: [films] oldest first; [resume] is the film the main button plays. */
+@Serializable
+data class CollectionDetail(val collection: CollectionSummary, val films: List<ItemSummary>, val resume: ItemSummary)
 
 @Serializable
 data class MissingSummary(val count: Int, val ranges: List<String>)

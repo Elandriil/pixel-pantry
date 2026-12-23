@@ -41,6 +41,7 @@ fun HeroStrip(card: Card?, modifier: Modifier = Modifier) {
         val backdrop = when (card) {
             is Card.ShowCard -> card.show.backdrop
             is Card.ItemCard -> card.item.backdrop
+            is Card.CollectionCard -> card.collection.backdrop
             null -> null
         }
         if (backdrop != null) {
@@ -100,6 +101,14 @@ private fun heroLines(card: Card): HeroLines = when (card) {
             if (show.unwatchedCount > 0) stringResource(R.string.hero_unwatched, show.unwatchedCount) else null,
         ).joinToString(SEP)
         HeroLines(show.title, meta, card.nextUp?.let { stringResource(R.string.hero_next, it.tag()) })
+    }
+    is Card.CollectionCard -> {
+        val c = card.collection
+        val meta = listOfNotNull(
+            pluralStringResource(R.plurals.collection_films, c.filmCount, c.filmCount),
+            if (c.unwatchedCount > 0) stringResource(R.string.collection_unwatched, c.unwatchedCount) else null,
+        ).joinToString(SEP)
+        HeroLines(c.title, meta, null)
     }
     is Card.ItemCard -> {
         val item = card.item

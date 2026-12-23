@@ -26,6 +26,7 @@ import app.pixelpantry.tv.ui.components.Toaster
 import app.pixelpantry.tv.ui.history.HistoryViewModel
 import app.pixelpantry.tv.ui.settings.SettingsViewModel
 import app.pixelpantry.tv.ui.home.GenreMemory
+import app.pixelpantry.tv.ui.collection.CollectionViewModel
 import app.pixelpantry.tv.ui.show.ShowViewModel
 import app.pixelpantry.tv.update.AndroidApkInstaller
 import app.pixelpantry.tv.update.AppUpdater
@@ -119,6 +120,14 @@ class AppContainer(private val app: Application, private val dataStoreOverride: 
             couldNotRefresh = couldNotRefresh,
             missing = { count, ranges -> app.resources.getQuantityString(R.plurals.show_missing, count, count, ranges) },
             randomNone = app.getString(R.string.random_none),
+        )
+    }
+    val collectionStrings: CollectionViewModel.Strings by lazy {
+        CollectionViewModel.Strings(
+            play = { app.getString(R.string.collection_play, it) },
+            resume = { app.getString(R.string.collection_resume, it) },
+            movedToRecycleBin = app.getString(R.string.delete_moved),
+            couldNotRefresh = couldNotRefresh,
         )
     }
     val playerStrings: PlayerViewModel.Strings by lazy {

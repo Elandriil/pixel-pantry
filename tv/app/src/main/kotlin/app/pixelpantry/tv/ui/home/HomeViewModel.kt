@@ -67,13 +67,15 @@ class HomeViewModel(
         data class Player(val itemId: Int) : NavEvent()
         data class Movie(val itemId: Int, val random: Boolean = false, val genre: String? = null) : NavEvent()
         data class Show(val showId: Int) : NavEvent()
+        data class Collection(val category: String, val id: Int) : NavEvent()
     }
 
-    /** What a card's long-press / MENU menu acts on: a whole show, or a movie. */
+    /** What a card's long-press / MENU menu acts on: a whole show, a movie, or a whole collection. */
     sealed interface CardTarget {
         val title: String
         data class Show(val id: Int, override val title: String, val watched: Boolean) : CardTarget
         data class Movie(val id: Int, override val title: String, val watched: Boolean) : CardTarget
+        data class Collection(val id: Int, val category: String, override val title: String, val watched: Boolean) : CardTarget
     }
 
     /** "Delete from PC" was chosen: the confirm dialog for [target], [fileCount] files. */
@@ -157,6 +159,7 @@ class HomeViewModel(
         val event = when (card) {
             is Card.ShowCard -> NavEvent.Show(card.show.id)
             is Card.ItemCard -> if (card.reason != null) NavEvent.Player(card.item.id) else NavEvent.Movie(card.item.id)
+            is Card.CollectionCard -> NavEvent.Collection(card.collection.category, card.collection.id)
         }
         _navEvents.tryEmit(event)
     }
@@ -172,10 +175,14 @@ class HomeViewModel(
             card.item.showId != null -> CardTarget.Show(card.item.showId, card.item.showTitle ?: card.item.title, watched = false)
             else -> null
         }
+        is Card.CollectionCard -> with(card.collection) { CardTarget.Collection(id, category, title, watched = unwatchedCount == 0) }
     }
 
     /** Marks every episode of show [showId] watched / unwatched, then reloads the page. */
     fun markShowWatched(showId: Int, watched: Boolean) = write { api.setShowWatched(showId, watched) }
+
+    /** Marks every film of collection [id] in [category] watched / unwatched, then reloads the page. */
+    fun markCollectionWatched(category: String, id: Int, watched: Boolean) = write { api.setCollectionWatched(category, id, watched) }
 
     /** Marks movie [itemId] watched / unwatched, then reloads the page. */
     fun markMovieWatched(itemId: Int, watched: Boolean) = write { api.setWatched(itemId, watched) }
@@ -199,6 +206,7 @@ class HomeViewModel(
     fun requestDelete(target: CardTarget) {
         when (target) {
             is CardTarget.Movie -> _deleteConfirm.value = DeleteConfirm(target, fileCount = 1)
+            is CardTarget.Collection -> Unit // a collection has no delete: its films are deleted one by one
             is CardTarget.Show -> viewModelScope.launch {
                 try {
                     _deleteConfirm.value = DeleteConfirm(target, api.show(target.id).fileCount)
@@ -219,6 +227,7 @@ class HomeViewModel(
         when (val t = confirm.target) {
             is CardTarget.Show -> deleteShow(t.id)
             is CardTarget.Movie -> deleteMovie(t.id)
+            is CardTarget.Collection -> Unit
         }
     }
 
@@ -272,6 +281,7 @@ class HomeViewModel(
     private fun identity(card: Card): String = when (card) {
         is Card.ShowCard -> "show:${card.show.id}"
         is Card.ItemCard -> "item:${card.item.id}"
+        is Card.CollectionCard -> "collection:${card.collection.id}"
     }
 
     class Factory(
