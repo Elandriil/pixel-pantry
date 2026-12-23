@@ -285,3 +285,52 @@ test("re-matching a show clears its stored episodes", async () => {
   expect(deps.repo.listTmdbEpisodes(showId)).toEqual([]);
   expect(deps.repo.getShow(showId)!.missing_checked_at).toBeNull();
 });
+
+/** The match route on a show whose list is being fetched: TMDB answers only after the re-match. */
+async function rematchDuring(gateOn: "tvDetails" | "tvSeason", due: boolean) {
+  const deps = makeDeps();
+  const { showId } = seedShow(deps.repo, { title: "Mystery", category: "tv", seasons: [[1], [1]] });
+  deps.repo.updateShowMeta(showId, { tmdb_id: 1 });
+  deps.repo.upsertSeason(showId, 1, { episode_count: 1 });
+  deps.repo.upsertSeason(showId, 2, { episode_count: 1 });
+  deps.repo.replaceTmdbEpisodes(showId, 1, [{ episode: 1, title: "old", air_date: PAST }]);
+  // not due: only season 2, which has no rows yet, is fetched
+  deps.repo.setShowMissingChecked(showId, due ? null : deps.now());
+  deps.fakeTmdb.tvDetailsById[1] = details(1, "Returning Series", [1, 1]);
+  deps.fakeTmdb.seasonsByIdAndNumber["1:1"] = season(1, [PAST]);
+  deps.fakeTmdb.seasonsByIdAndNumber["1:2"] = season(2, [PAST]);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let asked = () => {};
+  const askedYet = new Promise<void>((resolve) => (asked = resolve));
+  const answer = (deps.fakeTmdb[gateOn] as (...a: number[]) => Promise<unknown>).bind(deps.fakeTmdb);
+  (deps.fakeTmdb as any)[gateOn] = async (...a: number[]) => (asked(), await gate, answer(...a));
+  deps.scanner.scan = () => Promise.resolve(deps.scanner.status());
+  const app = buildApp(deps);
+  const run = deps.missing.check();
+  await askedYet;
+  const r = await request(
+    app, "/admin/api/match",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "show", id: showId, tmdbId: 555 }) },
+    { remoteAddr: "127.0.0.1" },
+  );
+  expect(r.status).toBe(202);
+  release();
+  await run;
+  return { show: deps.repo.getShow(showId)!, rows: deps.repo.listTmdbEpisodes(showId) };
+}
+
+test("a re-match while the show's details are fetched is not undone", async () => {
+  const { show, rows } = await rematchDuring("tvDetails", true);
+  expect(show.tmdb_id).toBeNull();
+  expect(show.title).toBe("Mystery");
+  expect(rows).toEqual([]);
+  expect(show.missing_checked_at).toBeNull();
+});
+
+test("a re-match while a season list is fetched stores nothing of the old show", async () => {
+  const { show, rows } = await rematchDuring("tvSeason", false);
+  expect(show.tmdb_id).toBeNull();
+  expect(rows).toEqual([]);
+  expect(show.missing_checked_at).toBeNull();
+});
