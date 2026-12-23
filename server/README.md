@@ -19,8 +19,11 @@ Notes for the TV client (progress reporting, URLs, subtitle ids, address check):
 
 `data/` next to the exe (or `server/data/` in dev). Override with `PANTRY_DATA_DIR`.
 
-- database, settings and `images/` (cached artwork)
-- `logs/server.log`
+- `pantry.db` (the database), `config.json` (settings and the pairing secrets) and `images/` (cached artwork)
+- `logs/server.log`; past 5 MB it is renamed `server.log.1` and a new one starts
+- `tray.ps1`, rewritten at every start on Windows (the tray icon's script)
+
+The port is `port` in `config.json` (8765 by default; admin page, Settings, "Port"; a change needs a restart). The scanner takes `.mkv .mp4 .m4v .avi .webm .ts .mov .wmv` files and ignores everything else.
 
 `FFPROBE_PATH` overrides the ffprobe location; the exe looks for `ffprobe.exe` beside itself.
 
@@ -48,16 +51,19 @@ Note: `--windows-hide-console` is only available when building on Windows, so th
 https://github.com/Elandriil/pixel-pantry/releases/latest/download/PixelPantry-win.zip
 ```
 
-On the Windows PC: download the zip, extract it, and copy the `win` folder anywhere. To update later, download the new zip and replace `PixelPantry.exe` only (keep `data`); the TV then offers its own update from the new exe. The release notes say which commit the zip was built from (with "plus uncommitted changes" when the tree was dirty); the tag `win-latest` only anchors the download, it does not follow the source, so the release page's "Source code" archives are not the build's source. If a publish fails part-way (the upload can leave the release without a zip), run it again. The old `dist` branch is no longer used.
+On the Windows PC: download the zip, extract it, and copy the `win` folder anywhere. To update later, download the new zip, quit the server (a running exe cannot be replaced), replace `PixelPantry.exe` only (keep `data`) and start it again; the TV then offers its own update from the new exe. The release notes say which commit the zip was built from (with "plus uncommitted changes" when the tree was dirty); the tag `win-latest` only anchors the download, it does not follow the source, so the release page's "Source code" archives are not the build's source. If a publish fails part-way (the upload can leave the release without a zip), run it again. The old `dist` branch is no longer used.
 
 ## First run on Windows
 
-1. Double-click `Start Pixel Pantry.vbs` (hides the console window; double-clicking `PixelPantry.exe` directly also works but shows a console window). SmartScreen: "More info" then "Run anyway". From then on it starts with Windows by itself ("Start with Windows" in the admin settings, on by default: a `Pixel Pantry` value in `HKCU\...\Run` pointing at the .vbs, refreshed at every start, so moving the folder is fine).
+1. Double-click `Start Pixel Pantry.vbs` (hides the console window; double-clicking `PixelPantry.exe` directly also works but shows a console window). SmartScreen: "More info" then "Run anyway". From then on it starts with Windows by itself (admin page, Settings, panel "Starting up", switch "Start with Windows", on by default: a `Pixel Pantry` value in `HKCU\...\Run` pointing at the .vbs, refreshed at every start, so moving the folder is fine).
 2. Allow it through Windows Firewall on **private** networks when prompted.
-3. Open `http://localhost:8765/admin`. The first time it opens on Setup, which walks through the steps below; each of them is also in the menu, for later.
-4. Add the library folders (each with its type: TV shows, Anime or Movies; e.g. `D:\Media\tv`, `D:\Media\movies`, `D:\October movies`) and a TMDB key (free account at themoviedb.org, Settings, API; paste the "API Read Access Token" or v3 key; "Check and save" tests the key before it is saved).
-5. Optional: OpenSubtitles account (opensubtitles.com, API consumer key plus username and password).
-6. The TV app finds the server automatically and asks once for the **TV code** shown in Setup and on Home; "Get a new code" on Home makes a new one and disconnects every TV. Adding a folder starts a check for new files by itself; "Check for new files" on Home starts one by hand.
+3. Open `http://localhost:8765/admin` on the PC itself. The first time it opens on Setup, which walks through four steps ("Choose your folders", "Turn on posters and descriptions", "Connect your TV", "Subtitle search (optional)"); each of them is also in the menu, for later ("Skip setup").
+4. "Choose your folders": "Add a folder" asks what is in it (TV shows, Anime or Movies) and then opens a folder browser; "Or paste a path" takes a typed one (e.g. `D:\Media\tv`, `D:\Media\movies`, `D:\October movies`). A folder inside, around or equal to another library folder is refused, and a folder's type cannot be changed afterwards (remove it and add it again). "Turn on posters and descriptions": a TMDB key (free account at themoviedb.org, Settings, API; paste the "API Read Access Token" or v3 key; "Check and save" tests the key before it is saved).
+5. Optional, "Subtitle search": an OpenSubtitles account (opensubtitles.com, API consumer key plus username and password).
+6. "Connect your TV": the TV app finds the server automatically and asks once for the **TV code** shown in Setup and on Home under "Connect a TV" (the API and the log call it the pairing PIN); "Get a new code" on Home makes a new one and disconnects every TV. Adding a folder or changing the TMDB key starts a check for new files by itself, and so does every start; "Check for new files" on Home (or "Rescan now" in the tray menu, or "Rescan" on the TV) starts one by hand.
+7. If the TV does not find the server, type its address on the TV as `host:port` without `http://` (e.g. `192.168.1.20:8765`). The address is on Home, in Setup and under Help & logs.
+
+The rest of the menu: "Library folders", "Needs a look" (titles TMDB could not place or was unsure about, matched by hand), "Posters & subtitles" (the TMDB key and the OpenSubtitles account), "Settings" (start with Windows, keep awake, port, "Quit server") and "Help & logs" (addresses, versions, the activity log).
 
 ## Keeping the computer awake
 
@@ -67,11 +73,11 @@ While the TV is using the server, the server keeps its computer from going to sl
 
 On Windows the server calls `SetThreadExecutionState(ES_SYSTEM_REQUIRED)` every 30 seconds while holding. That only resets Windows' idle timer: no power setting is changed, and nothing has to be undone when the server quits or crashes. The call goes through `bun:ffi`. If that fails in the packaged exe, keep-awake does nothing and everything else works. Two log texts say so: at start, the warning `keep-awake: kernel32.dll could not be opened; the PC will not be kept awake` followed by `keep-awake: not available on this platform`; and later, the first time the server tries to hold the computer awake (so only after the TV has used the server), the warning `keep-awake: SetThreadExecutionState failed`. The second case still leaves `keep-awake: Windows idle timer reset` in the log from start, so that line alone is not proof that it works.
 
-The setting is `keepAwake` in `config.json`, on by default. On the admin page it is under Settings, panel "Sleep", switch "Keep this computer awake while the TV is in use"; it takes effect without a restart. While holding, Home shows "Keeping this computer awake: the TV is using it". At start the server logs which case it is: `keep-awake: Windows idle timer reset` or `keep-awake: not available on this platform`.
+The setting is `keepAwake` in `config.json`, on by default. On the admin page it is under Settings, panel "Sleep", switch "Keep this computer awake while the TV is in use"; it takes effect without a restart, and the panel is shown only where keep-awake works (Windows). While holding, Home shows "Keeping this computer awake: the TV is using it". At start the server logs which case it is: `keep-awake: Windows idle timer reset` or `keep-awake: not available on this platform`.
 
 ## Updating the TV app
 
-The exe carries the TV app. The TV checks when the app comes to the foreground, after connecting and when Settings opens, and on Home it shows "Update available" with the two versions and the buttons Later and Update (focus on Update). Later, BACK, cancelling, a failed download or declining Android's confirmation all keep that dialog away for 20 hours; Settings keeps a row "Update to <version>" the whole time. The first time, Android asks to allow Pixel Pantry to install apps ("Open settings", turn it on, BACK). Then the TV shows "Downloading… N %" and Android's own confirmation; on the Android TV 14 emulator it opens with Cancel focused, so press LEFT, then OK. After the install Android shows the TV's home screen and the updated app is opened from there. BACK on "Installing…" cancels. The address and the pairing survive an update. The log has `TV app in this build: 0.1.<N>` at start, and the admin page shows it under Help & logs.
+The exe carries the TV app. The TV checks when the app comes to the foreground, after connecting and when Settings opens, and on Home it shows "Update available" with the two versions and the buttons Later and Update (focus on Update). Later, BACK, cancelling, a failed download or install, or declining Android's confirmation all keep that dialog away for 20 hours, or until the app is closed and started again (the snooze is not stored); Settings keeps a row "Update to <version>" the whole time. A failed update says why in a toast: the download was incomplete, the TV has no free space, or the app on the TV is signed with a different key (uninstall it once and install it again from the computer). The first time, Android asks to allow Pixel Pantry to install apps ("Open settings", turn it on, BACK). Then the TV shows "Downloading… N %" and Android's own confirmation; on the Android TV 14 emulator it opens with Cancel focused, so press LEFT, then OK. After the install Android shows the TV's home screen and the updated app is opened from there. BACK on "Installing…" cancels. The address and the pairing survive an update. The log has `TV app in this build: 0.1.<N>` at start, and the admin page shows it under Help & logs.
 
 ## Security model
 
@@ -81,13 +87,15 @@ The exe carries the TV app. The TV checks when the app comes to the foreground, 
 - Pairing: the TV sends the 6-digit PIN from the admin page once and gets a token tied to this server's `serverId`; five wrong PINs lock pairing for a minute. The secrets live in `data/config.json`, so protect that folder like any other file of your Windows account.
 - Not covered: traffic is plain HTTP on the LAN, and whoever has the PIN or physical access to a paired TV has the same access as the TV.
 
-Update by replacing the exe only; `data\` stays.
+Update by quitting the server and replacing the exe only; `data\` stays.
 
 ## Limitations
 
 - Deleting from the app uses the Recycle Bin, which network shares and removable drives (USB disks, SD cards) do not have. For media on those drives the delete is refused with "Cannot move to Recycle Bin: <path> is on a network or removable drive" and nothing is deleted; remove the files in Explorer instead.
 
 ## Manual verification on Windows
+
+The exe start, the upgrade over an older `data` folder, the keep-awake call and the app download were run in a Windows 11 VM on 2026-12-23 (results in `../docs/superpowers/notes/2026-10-26-server-deferred-findings.md`, owner checklist, item 8). The VM cannot sleep, so the last item below needs the real PC.
 
 - [ ] Tray icon appears; menu has "Open admin page", "Rescan now", "Open log folder", "Quit" and each works
 - [ ] Deleting a media file from the app sends it to the Recycle Bin

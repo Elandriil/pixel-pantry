@@ -1,17 +1,17 @@
 # Pixel Pantry
 
-A personal, LAN-only media server and Android TV app: a small replacement for Plex or Jellyfin for one household. A Windows PC holds the media folders, a Google TV / Android TV plays them through a native app. Nothing is exposed outside the home network, there are no accounts, and files are played as they are (no transcoding).
+A personal, LAN-only media server and Android TV app: a small replacement for Plex or Jellyfin for one household. A Windows PC holds the media folders, a Google TV / Android TV (Android 9 or newer) plays them through a native app. Nothing is exposed outside the home network, there are no accounts, and files are played as they are (no transcoding).
 
 ## What it does
 
-- **Library.** Scans the folders you name (TV shows, anime, movies), groups series into show → season → episode and fetches artwork and descriptions from TMDB. New files are picked up by a folder watcher; "Rescan" on the TV or the admin page forces it.
+- **Library.** Scans the folders you name (TV shows, anime, movies; `.mkv .mp4 .m4v .avi .webm .ts .mov .wmv` files), groups series into show → season → episode and fetches artwork and descriptions from TMDB. The TV has a section for each of the three and a search across all of them. New files are picked up by a folder watcher; "Rescan" on the TV or "Check for new files" on the admin page forces it. Titles TMDB could not place are listed on the admin page under "Needs a look", to be matched by hand.
 - **Player.** Skip back and forward 10 s each (both configurable), next / previous episode on CH+ / CH− and on screen, autoplay of the next episode, resume position and watched state kept on the server.
 - **Subtitles.** Embedded tracks and sidecar files (`.srt`, `.vtt`, `.ass`), English on by default, a delay adjustment, and a one-action OpenSubtitles search whose results can be switched without interrupting playback.
-- **Audio.** Pick an audio track once and the rest of the show follows: the language is remembered per show, so a series with English and Japanese audio keeps playing in the one you chose.
-- **Housekeeping.** Continue watching, history and stats, delete to the Recycle Bin from the TV, an admin page on the PC for settings, status and logs.
-- **Pairing.** The TV finds the server on the network by itself (mDNS) and is paired once with a 6-digit PIN from the admin page.
+- **Audio.** Pick an audio track once and the rest of the show follows: the language is remembered per show, so a series with English and Japanese audio keeps playing in the one you chose. A subtitle pick is remembered for the show the same way.
+- **Housekeeping.** Continue watching, history and stats, mark watched / unwatched (an episode, a season or a show), "Play from start", delete to the Recycle Bin from the TV ("Delete from PC"), an admin page on the PC for setup, settings, status and logs.
+- **Pairing.** The TV finds the server on the network by itself (mDNS) and is paired once with the 6-digit TV code shown on the admin page.
 - **Self-update.** The server carries the current TV app inside its exe. When the server is newer than the app, the TV offers "Update available" (and an "Update to <version>" row in Settings), downloads the app from the server and installs it after Android's own confirmation; no ADB, no USB stick.
-- **Keep awake.** With "Keep this computer awake while the TV is in use" (Settings, "Sleep"; on by default) the PC does not go to sleep while the TV app is playing, or while the player is on screen and paused until the TV's screensaver starts. About 15 minutes after the TV last talked to the server (the player closed, another app, the screensaver, standby) the PC sleeps on its own timeout again. On the Android TV 14 emulator the screensaver stopped a paused player, so the app sent nothing more from then on; a real TV may differ. The display may still turn off.
+- **Keep awake.** With "Keep this computer awake while the TV is in use" (admin page, Settings, "Sleep"; on by default) the PC does not go to sleep while the TV app is playing, or while the player is on screen and paused until the TV's screensaver starts. About 15 minutes after the TV last talked to the server (the player closed, another app, the screensaver, standby) the PC sleeps on its own timeout again. On the Android TV 14 emulator the screensaver stopped a paused player, so the app sent nothing more from then on; a real TV may differ. The display may still turn off.
 
 ## Download the server (Windows)
 
@@ -19,9 +19,9 @@ A personal, LAN-only media server and Android TV app: a small replacement for Pl
 
 1. Extract the whole zip and copy the `win` folder anywhere, for example `C:\PixelPantry`.
 2. Double-click `Start Pixel Pantry.vbs`. If SmartScreen warns, choose "More info", then "Run anyway". Allow it through Windows Firewall on **private** networks.
-3. Open `http://localhost:8765/admin`, add your library folders and a free [TMDB](https://www.themoviedb.org) API key, then click "Rescan now".
+3. Open `http://localhost:8765/admin` on the PC and follow Setup: add your library folders, paste a free [TMDB](https://www.themoviedb.org) API key, and type the TV code it shows into the TV app. Folders are checked for files as soon as they are added.
 
-To update, replace `PixelPantry.exe` with the one from a newer zip; the `data` folder next to it (database, settings, artwork) stays. The TV then offers its own update the next time the app is opened, so the app needs no sideloading after the first install. The full guide is `README.txt` inside the zip and [server/README.md](server/README.md).
+To update, quit the server (tray icon, "Quit"), replace `PixelPantry.exe` with the one from a newer zip and start it again; the `data` folder next to it (database, settings, artwork) stays. The TV then offers its own update the next time the app is opened, so the app needs no sideloading after the first install. The full guide is `README.txt` inside the zip and [server/README.md](server/README.md).
 
 ## The TV app
 
@@ -54,4 +54,4 @@ cd tv
 
 ## Security
 
-The admin page answers only on the PC itself. The media API needs the paired TV's token on every request. Traffic is plain HTTP, so this is meant for a home network you trust, not for the internet. Details: [server/README.md](server/README.md#security-model).
+The admin page answers only on the PC itself. The media API needs the paired TV's token on every request, except the two that find the server and pair with it. Traffic is plain HTTP, so this is meant for a home network you trust, not for the internet. Details: [server/README.md](server/README.md#security-model).
