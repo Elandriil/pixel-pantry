@@ -72,6 +72,13 @@ class ApiClientTest {
         assertEquals(10.5, ic.item.progress?.position ?: 0.0, 0.0)
     }
 
+    @Test fun showParsesTheMissingSummaryWhenPresentAndWithoutIt() = runTest {
+        reply("""{"show":$show,"seasons":[],"fileCount":3,"missing":{"count":4,"ranges":["S02E05–E08"]}}""")
+        assertEquals(MissingSummary(4, listOf("S02E05–E08")), client.show(1).missing)
+        reply("""{"show":$show,"seasons":[],"fileCount":3}""")
+        assertNull(client.show(1).missing)
+    }
+
     @Test fun itemParsesAudioAndSubtitles() = runTest {
         reply("""{"item":$item,"streamUrl":"/api/items/7/stream","fileName":"a.mkv","fileSize":123,
             "audio":[{"index":1,"codec":"aac","language":"eng","title":null,"channels":6,"default":true,"forced":false}],

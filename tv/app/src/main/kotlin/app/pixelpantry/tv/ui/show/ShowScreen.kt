@@ -291,6 +291,9 @@ private fun Header(
             if (meta.isNotEmpty()) {
                 Text(meta, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
+            state.missingLine?.let {
+                Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
             (state.show?.overview ?: state.movie?.overview)?.let {
                 Text(
                     text = it,

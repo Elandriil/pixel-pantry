@@ -66,6 +66,7 @@ class ShowViewModelTest {
         markSeasonUnwatched = "Mark season unwatched",
         movedToRecycleBin = "Moved to Recycle Bin",
         couldNotRefresh = "Could not refresh",
+        missing = { count, ranges -> "$count episodes not on the PC: $ranges" },
     )
 
     @Before fun setUp() {
@@ -135,6 +136,24 @@ class ShowViewModelTest {
 
     private fun body(line: String): JsonObject =
         Json.parseToJsonElement(bodies.last { it.first == line }.second) as JsonObject
+
+    @Test fun aShowWithMissingEpisodesCarriesTheMissingLine() = runTest {
+        showBody = { json(showFixture(resume = s2e4InProgress, missing = """{"count":4,"ranges":["S02E05–E08"]}""")) }
+        assertEquals("4 episodes not on the PC: S02E05–E08", showVm().loaded().missingLine)
+    }
+
+    @Test fun aShowWithoutMissingHasNoMissingLine() = runTest {
+        assertNull(showVm().loaded().missingLine)
+    }
+
+    @Test fun aMovieHasNoMissingLine() = runTest {
+        assertNull(movieVm().loaded().missingLine)
+    }
+
+    @Test fun missingRangesTextKeepsTheFirstThree() {
+        assertEquals("a, b, c …", missingRangesText(listOf("a", "b", "c", "d")))
+        assertEquals("a, b, c", missingRangesText(listOf("a", "b", "c")))
+    }
 
     @Test fun showLoadsWithSpecialsLastAndTheResumeSeasonSelected() = runTest {
         val s = showVm().loaded()
@@ -422,12 +441,12 @@ class ShowViewModelTest {
         val show = """{"id":1,"category":"tv","title":"Severance","year":2022,"rating":8.7,"genres":["Drama","Mystery"],"episodeCount":4,"unwatchedCount":2,"addedAt":1}"""
 
         /** Seasons in a deliberately wrong order (Specials first) to check the client's ordering. */
-        fun showFixture(resume: String?, allWatched: Boolean = false): String {
+        fun showFixture(resume: String?, allWatched: Boolean = false, missing: String? = null): String {
             val w = if (allWatched) WATCHED else null
             val s1 = """{"number":1,"name":"Season 1","episodes":[${ep(10, 1, 1, w ?: WATCHED)},${ep(11, 1, 2, w)}]}"""
             val s2 = """{"number":2,"name":"Season 2","episodes":[${if (allWatched) ep(12, 2, 4, w) else s2e4InProgress}]}"""
             val sp = """{"number":0,"name":"Specials","episodes":[${ep(13, 0, 1, WATCHED)}]}"""
-            return """{"show":$show,"seasons":[$sp,$s2,$s1],"resume":${resume ?: "null"},"fileCount":7}"""
+            return """{"show":$show,"seasons":[$sp,$s2,$s1],"resume":${resume ?: "null"},"fileCount":7${missing?.let { ""","missing":$it""" } ?: ""}}"""
         }
 
         val specialsOnlyFixture = """{"show":{"id":2,"category":"anime","title":"Frieren Specials","episodeCount":1,"unwatchedCount":1,"addedAt":1},

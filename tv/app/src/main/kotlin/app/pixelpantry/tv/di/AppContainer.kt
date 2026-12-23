@@ -113,6 +113,7 @@ class AppContainer(private val app: Application, private val dataStoreOverride: 
             markSeasonUnwatched = app.getString(R.string.show_mark_season_unwatched),
             movedToRecycleBin = app.getString(R.string.delete_moved),
             couldNotRefresh = couldNotRefresh,
+            missing = { count, ranges -> app.resources.getQuantityString(R.plurals.show_missing, count, count, ranges) },
         )
     }
     val playerStrings: PlayerViewModel.Strings by lazy {

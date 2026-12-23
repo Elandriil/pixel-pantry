@@ -51,6 +51,8 @@ class ShowViewModel(
         val markSeasonUnwatched: String,
         val movedToRecycleBin: String,
         val couldNotRefresh: String,
+        /** "4 episodes not on the PC: S02E05–E08". */
+        val missing: (count: Int, ranges: String) -> String,
     )
 
     sealed interface UiState {
@@ -78,6 +80,8 @@ class ShowViewModel(
             val seasonWatched: Boolean = false,
             /** Every episode of the show (or the movie) is watched. */
             val allWatched: Boolean = false,
+            /** Which aired episodes are not on the disk; null when none, for a movie and from an older server. */
+            val missingLine: String? = null,
         ) : UiState {
             val title: String get() = show?.title ?: movie?.title.orEmpty()
             val selected: SeasonDetail? get() = seasons.firstOrNull { it.number == selectedSeason }
@@ -212,7 +216,9 @@ class ShowViewModel(
             ?: detail.resume?.season?.takeIf { r -> seasons.any { it.number == r } }
             ?: seasons.firstOrNull()?.number
             ?: 0
-        return derive(UiState.Loaded(detail.show, null, seasons, selected, detail.resume, detail.fileCount))
+        val missingLine = detail.missing?.takeIf { it.count > 0 }
+            ?.let { strings.missing(it.count, missingRangesText(it.ranges)) }
+        return derive(UiState.Loaded(detail.show, null, seasons, selected, detail.resume, detail.fileCount, missingLine = missingLine))
     }
 
     private suspend fun fetchMovie(id: Int): UiState.Loaded {
@@ -262,6 +268,10 @@ class ShowViewModel(
             ShowViewModel(api, showId, movieItemId, toaster, strings, reconnect) as T
     }
 }
+
+/** The first three ranges, `, `-joined, then ` …` when there are more. */
+internal fun missingRangesText(ranges: List<String>): String =
+    ranges.take(3).joinToString(", ") + if (ranges.size > 3) " …" else ""
 
 /** Started and not finished: worth resuming. */
 internal fun ItemSummary.inProgress(): Boolean = progress?.let { !it.watched && it.position > 0 && it.duration > 0 } == true

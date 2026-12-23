@@ -78,6 +78,10 @@
         <item quantity="one">%1$d episode</item>
         <item quantity="other">%1$d episodes</item>
     </plurals>
+    <plurals name="show_missing">
+        <item quantity="one">1 episode not on the PC: %2$s</item>
+        <item quantity="other">%1$d episodes not on the PC: %2$s</item>
+    </plurals>
     <string name="show_error_title">Could not load</string>
     <string name="show_retry">Retry</string>
     <string name="menu_mark_show_watched">Mark show watched</string>

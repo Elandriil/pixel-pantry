@@ -80,7 +80,12 @@ data class ShowDetail(
     val seasons: List<SeasonDetail>,
     val resume: ItemSummary? = null,
     val fileCount: Int = 0,
+    /** Aired episodes not on the disk; absent when none (and from older servers). */
+    val missing: MissingSummary? = null,
 )
+
+@Serializable
+data class MissingSummary(val count: Int, val ranges: List<String>)
 
 @Serializable
 data class Track(
