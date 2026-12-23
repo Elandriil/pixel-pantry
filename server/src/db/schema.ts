@@ -101,7 +101,25 @@ const V2 = "ALTER TABLE shows ADD COLUMN audio_language TEXT;";
 /** The subtitle pick of a show (JSON), see `playback/subtitle.ts`. */
 const V3 = "ALTER TABLE shows ADD COLUMN subtitle_pick TEXT;";
 
-const MIGRATIONS: string[] = [V1, V2, V3];
+/**
+ * What TMDB says exists, per episode (`library/missing.ts` works out what is missing from it), and the show's
+ * TMDB status, its "do not look for missing episodes" flag and when its lists were last fetched.
+ */
+const V4 = `
+CREATE TABLE tmdb_episodes (
+  show_id INT NOT NULL REFERENCES shows(id),
+  season INT NOT NULL,
+  episode INT NOT NULL,
+  title TEXT,
+  air_date TEXT,
+  PRIMARY KEY (show_id, season, episode)
+);
+ALTER TABLE shows ADD COLUMN tmdb_status TEXT;
+ALTER TABLE shows ADD COLUMN missing_ignored INT NOT NULL DEFAULT 0;
+ALTER TABLE shows ADD COLUMN missing_checked_at INT;
+`;
+
+const MIGRATIONS: string[] = [V1, V2, V3, V4];
 
 export function migrate(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

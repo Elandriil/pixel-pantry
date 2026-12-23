@@ -38,6 +38,12 @@ export interface ShowRow {
   audio_language: string | null;
   /** The subtitle pick made for the show, as JSON (`playback/subtitle.ts`); null until one is made. */
   subtitle_pick: string | null;
+  /** TMDB's status of the show ("Returning Series", "Ended", ...); null until fetched. */
+  tmdb_status: string | null;
+  /** 1 when the show is left out of the missing-episodes list. */
+  missing_ignored: number;
+  /** When TMDB's episode lists of the show were last fetched; null if never. */
+  missing_checked_at: number | null;
 }
 
 export interface SeasonRow {
@@ -90,6 +96,7 @@ export interface ProbeInput {
 
 const SHOW_META = [
   "title", "year", "tmdb_id", "overview", "poster_path", "backdrop_path", "rating", "genres", "first_air_date",
+  "tmdb_status",
 ] as const;
 const ITEM_META = [
   "title", "year", "tmdb_id", "overview", "poster_path", "backdrop_path", "still_path", "rating", "genres",
@@ -144,6 +151,12 @@ export class Repo {
       showGet: p("SELECT * FROM shows WHERE id = ?"),
       showSetAudioLanguage: p("UPDATE shows SET audio_language = ? WHERE id = ?"),
       showSetSubtitlePick: p("UPDATE shows SET subtitle_pick = ? WHERE id = ?"),
+      showSetMissingIgnored: p("UPDATE shows SET missing_ignored = ? WHERE id = ?"),
+      showSetMissingChecked: p("UPDATE shows SET missing_checked_at = ? WHERE id = ?"),
+      tmdbEpisodesDeleteSeason: p("DELETE FROM tmdb_episodes WHERE show_id = ? AND season = ?"),
+      tmdbEpisodesInsert: p("INSERT INTO tmdb_episodes(show_id, season, episode, title, air_date) VALUES (?, ?, ?, ?, ?)"),
+      tmdbEpisodesList: p("SELECT season, episode, title, air_date FROM tmdb_episodes WHERE show_id = ? ORDER BY season, episode"),
+      tmdbEpisodesClear: p("DELETE FROM tmdb_episodes WHERE show_id = ?"),
       showMatchError: p("UPDATE shows SET match_error = ?, match_attempted_at = ? WHERE id = ?"),
       showDeleted: p("UPDATE shows SET deleted_at = ? WHERE id = ?"),
       showList: p("SELECT * FROM shows WHERE deleted_at IS NULL AND (?1 IS NULL OR category = ?1) ORDER BY title COLLATE NOCASE"),
@@ -308,6 +321,34 @@ export class Repo {
 
   setShowSubtitlePick(id: number, pick: string | null): void {
     this.q.showSetSubtitlePick!.run(pick, id);
+  }
+
+  setShowMissingIgnored(id: number, ignored: boolean): void {
+    this.q.showSetMissingIgnored!.run(ignored ? 1 : 0, id);
+  }
+
+  setShowMissingChecked(id: number, at: number | null): void {
+    this.q.showSetMissingChecked!.run(at, id);
+  }
+
+  // TMDB episode lists
+
+  /** Replaces the stored episodes of one season of the show. */
+  replaceTmdbEpisodes(
+    showId: number, season: number, episodes: { episode: number; title: string | null; air_date: string | null }[],
+  ): void {
+    this.db.transaction(() => {
+      this.q.tmdbEpisodesDeleteSeason!.run(showId, season);
+      for (const e of episodes) this.q.tmdbEpisodesInsert!.run(showId, season, e.episode, e.title, e.air_date);
+    })();
+  }
+
+  listTmdbEpisodes(showId: number): { season: number; episode: number; title: string | null; air_date: string | null }[] {
+    return this.q.tmdbEpisodesList!.all(showId) as { season: number; episode: number; title: string | null; air_date: string | null }[];
+  }
+
+  clearTmdbEpisodes(showId: number): void {
+    this.q.tmdbEpisodesClear!.run(showId);
   }
 
   /** The oldest show of `category` with this TMDB id (hidden or not): the one duplicates merge into. */
