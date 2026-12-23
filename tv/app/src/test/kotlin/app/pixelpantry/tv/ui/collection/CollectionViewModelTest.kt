@@ -68,7 +68,7 @@ class CollectionViewModelTest {
                 return when (line) {
                     "GET /api/categories/movies/collections/119" -> { loads.incrementAndGet(); pageBody() }
                     "POST /api/items/21/watched", "POST /api/categories/movies/collections/119/watched" -> writeReply()
-                    "DELETE /api/movies/21" -> json("""{"trashed":["b.mkv"]}""")
+                    "DELETE /api/movies/21", "DELETE /api/movies/22" -> json("""{"trashed":["b.mkv"]}""")
                     else -> MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json").setBody("""{"error":"Not found"}""")
                 }
             }
@@ -186,6 +186,47 @@ class CollectionViewModelTest {
         assertEquals(listOf("Moved to Recycle Bin"), toasts.toList())
     }
 
+    private fun TestScope.refocus(vm: CollectionViewModel): MutableList<CollectionViewModel.FocusTarget> {
+        val targets = mutableListOf<CollectionViewModel.FocusTarget>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.refocus.toList(targets) }
+        return targets
+    }
+
+    @Test fun afterADeleteFocusGoesToTheFilmThatTookTheDeletedOnesPlace() = runTest {
+        val vm = newVm()
+        val targets = refocus(vm)
+        val film = vm.loaded().detail.films[1]
+        pageBody = { json(pageOf(fellowship, returnOfTheKing)) }
+        vm.deleteFromPc(film)
+        awaitRealTime { targets.isNotEmpty() }
+        assertEquals(listOf<CollectionViewModel.FocusTarget>(CollectionViewModel.FocusTarget.Film(22)), targets)
+    }
+
+    @Test fun afterDeletingTheLastFilmFocusGoesToTheFilmBeforeIt() = runTest {
+        val vm = newVm()
+        val targets = refocus(vm)
+        val film = vm.loaded().detail.films[2]
+        pageBody = { json(pageOf(fellowship, twoTowers)) }
+        vm.deleteFromPc(film)
+        awaitRealTime { targets.isNotEmpty() }
+        assertEquals(listOf<CollectionViewModel.FocusTarget>(CollectionViewModel.FocusTarget.Film(21)), targets)
+    }
+
+    @Test fun aReloadWithoutADeleteAndAFailedDeleteMoveNoFocus() = runTest {
+        val vm = newVm()
+        val targets = refocus(vm)
+        val films = vm.loaded().detail.films
+        vm.markWatched(films[1], true)
+        awaitRealTime { loads.get() == 2 }
+        vm.deleteFromPc(films[0]) // the server answers 404 for film 20
+        awaitRealTime { toasts.isNotEmpty() }
+        vm.onResume()
+        vm.onResume()
+        awaitRealTime { loads.get() == 3 }
+        withContext(Dispatchers.Default) { delay(300) }
+        assertEquals(emptyList<CollectionViewModel.FocusTarget>(), targets)
+    }
+
     @Test fun anUnreachableFirstLoadShowsUnreachable() = runTest {
         api.baseUrl = "http://127.0.0.1:1"
         val vm = newVm()
@@ -202,6 +243,9 @@ class CollectionViewModelTest {
         val twoTowers = film(21, "The Two Towers", 2002, null)
         val twoTowersStarted = film(21, "The Two Towers", 2002, """{"position":600,"duration":10000,"watched":false}""")
         val returnOfTheKing = film(22, "The Return of the King", 2003, null)
+
+        fun pageOf(vararg films: String): String =
+            """{"collection":{"id":119,"category":"movies","title":"The Lord of the Rings Collection","filmCount":${films.size},"unwatchedCount":${films.size},"addedAt":9},"films":${films.joinToString(",", "[", "]")},"resume":${films.first()}}"""
 
         fun page(resume: String, allWatched: Boolean = false): String {
             val films = if (allWatched) {

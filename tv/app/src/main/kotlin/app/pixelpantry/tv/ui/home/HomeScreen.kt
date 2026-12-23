@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +55,7 @@ import app.pixelpantry.tv.ui.components.key
 import app.pixelpantry.tv.ui.components.rememberRowsBringIntoViewSpec
 import app.pixelpantry.tv.ui.home.HomeViewModel.NavEvent
 import app.pixelpantry.tv.ui.home.HomeViewModel.UiState
+import kotlinx.coroutines.flow.Flow
 
 /** Content of a browse page (sits inside the app shell): hero strip over the card rows. */
 @Composable
@@ -81,7 +83,7 @@ fun HomeScreen(
                 var menu by remember { mutableStateOf<HomeViewModel.CardTarget?>(null) }
                 Rows(
                     s, onFocus = vm::onFocus, onClick = vm::open, onLongClick = { card -> vm.menuTarget(card)?.let { menu = it } },
-                    onGenre = vm::selectGenre, onRandom = vm::randomMovie,
+                    onGenre = vm::selectGenre, onRandom = vm::randomMovie, refocus = vm.refocus,
                 )
                 menu?.let { target -> CardMenu(target, vm, onDismiss = { menu = null }) }
                 DeleteDialog(vm)
@@ -142,6 +144,7 @@ private fun Rows(
     onLongClick: (Card) -> Unit,
     onGenre: (String?) -> Unit,
     onRandom: () -> Unit,
+    refocus: Flow<Unit>,
 ) {
     // One requester follows the focused card (row + key: a card can sit in two rows). It is the target when
     // focus enters the rows — on first load, on return from a detail page, from the sidebar — so focus always
@@ -212,6 +215,11 @@ private fun Rows(
         }
     }
     LaunchedEffect(Unit) { runCatching { lastFocused.requestFocus() } }
+    // A reload took the focused card away: once the reloaded rows are composed, focus the card that replaces it
+    // (otherwise focus falls out of the page, to the sidebar).
+    var refocusCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(refocus) { refocus.collect { refocusCount++ } }
+    LaunchedEffect(refocusCount) { if (refocusCount > 0) runCatching { lastFocused.requestFocus() } }
 }
 
 /** The server's key for the "All (A–Z)" row. */

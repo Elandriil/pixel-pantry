@@ -59,14 +59,27 @@ class CollectionViewModel(
         data object Back : NavEvent()
     }
 
+    /** Where focus goes after a delete took the focused film row away. */
+    sealed interface FocusTarget {
+        data class Film(val id: Int) : FocusTarget
+        /** The main button. */
+        data object Primary : FocusTarget
+    }
+
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val _navEvents = MutableSharedFlow<NavEvent>(extraBufferCapacity = 8)
     val navEvents: SharedFlow<NavEvent> = _navEvents.asSharedFlow()
 
+    private val _refocus = MutableSharedFlow<FocusTarget>(extraBufferCapacity = 1)
+    /** After a delete the page stays on: the row that took the deleted film's place, or the one before it. */
+    val refocus: SharedFlow<FocusTarget> = _refocus.asSharedFlow()
+
     private var loadJob: Job? = null
     private var resumedBefore = false
+    /** The place in the list of the film just deleted, until the reload after it went through. */
+    private var deletedAt: Int? = null
 
     init {
         load()
@@ -100,6 +113,11 @@ class CollectionViewModel(
         try {
             val detail = api.collection(category, id)
             _state.value = UiState.Loaded(detail, primaryLabel(detail))
+            deletedAt?.let { index ->
+                deletedAt = null
+                val film = detail.films.getOrNull(index.coerceAtMost(detail.films.lastIndex))
+                _refocus.tryEmit(film?.let { FocusTarget.Film(it.id) } ?: FocusTarget.Primary)
+            }
         } catch (e: ApiException) {
             when {
                 // Fewer than two films are left: the collection is gone, its remaining film is a film card again.
@@ -132,6 +150,7 @@ class CollectionViewModel(
     /** Moves the film's file to the PC's Recycle Bin, then reloads (a collection left with one film goes back). */
     fun deleteFromPc(film: ItemSummary) = write {
         api.deleteMovie(film.id)
+        deletedAt = (_state.value as? UiState.Loaded)?.detail?.films?.indexOfFirst { it.id == film.id }?.coerceAtLeast(0) ?: 0
         toaster.show(strings.movedToRecycleBin)
     }
 

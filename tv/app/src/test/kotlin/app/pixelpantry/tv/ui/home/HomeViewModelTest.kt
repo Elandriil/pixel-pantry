@@ -441,6 +441,40 @@ class HomeViewModelTest {
         assertEquals(1, homeLoads.get())
     }
 
+    private fun TestScope.refocusCount(vm: HomeViewModel): AtomicInteger {
+        val n = AtomicInteger(0)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.refocus.collect { n.incrementAndGet() } }
+        return n
+    }
+
+    @Test fun aReloadThatDropsTheFocusedCardAsksForFocusOnACard() = runTest {
+        withCollection = true
+        val vm = newVm("movies")
+        vm.loaded()
+        val refocus = refocusCount(vm)
+        vm.onFocus(card(vm, "collection:119"))
+        vm.load() // a reload that keeps the focused card asks for nothing
+        awaitRealTime { requests.count { it == "GET /api/categories/movies?collections=1" } == 2 }
+        settle()
+        assertEquals(0, refocus.get())
+        withCollection = false // the collection is down to one film: its card is gone
+        vm.load()
+        awaitRealTime { refocus.get() == 1 }
+        assertEquals("show:1", vm.loaded().focused?.key())
+    }
+
+    @Test fun choosingAGenreThatDropsTheFocusedCardLeavesFocusOnTheChips() = runTest {
+        withCollection = true
+        val vm = newVm("movies")
+        vm.loaded()
+        val refocus = refocusCount(vm)
+        vm.onFocus(card(vm, "collection:119"))
+        vm.selectGenre("Drama")
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.state.first { it is UiState.Loaded && it.genre == "Drama" } } }
+        settle()
+        assertEquals(0, refocus.get())
+    }
+
     @Test fun genresAndTheRandomFlagLoadIntoThePage() = runTest {
         tvBody = tvWithGenres
         val loaded = newVm("tv").loaded()

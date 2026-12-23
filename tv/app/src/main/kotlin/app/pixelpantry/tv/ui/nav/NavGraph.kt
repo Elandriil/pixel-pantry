@@ -100,7 +100,8 @@ private fun sidebarEntryFor(category: String): SidebarEntry = when (category) {
 
 /** The sidebar entry of the page a detail page was opened from (Home when unknown). */
 private fun sidebarEntryForPrevious(previous: NavBackStackEntry?): SidebarEntry = when (previous?.destination?.route) {
-    Routes.HOME -> sidebarEntryFor(previous.arguments?.getString("category").orEmpty())
+    // a collection page (a film opened from it) belongs to its section, Movies
+    Routes.HOME, Routes.COLLECTION -> sidebarEntryFor(previous.arguments?.getString("category").orEmpty())
     Routes.SEARCH -> SidebarEntry.SEARCH
     Routes.HISTORY -> SidebarEntry.HISTORY
     else -> SidebarEntry.HOME

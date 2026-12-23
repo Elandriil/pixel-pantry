@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
@@ -46,6 +48,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pixelpantry.tv.R
 import app.pixelpantry.tv.api.ItemSummary
+import app.pixelpantry.tv.ui.collection.CollectionViewModel.FocusTarget
 import app.pixelpantry.tv.ui.collection.CollectionViewModel.NavEvent
 import app.pixelpantry.tv.ui.collection.CollectionViewModel.UiState
 import app.pixelpantry.tv.ui.components.ActionMenu
@@ -63,6 +66,7 @@ import app.pixelpantry.tv.ui.show.Backdrop
 import app.pixelpantry.tv.ui.show.MinimalBringIntoViewSpec
 import app.pixelpantry.tv.ui.show.watched
 import app.pixelpantry.tv.util.formatRuntime
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 private const val SEP = " · "
@@ -95,7 +99,7 @@ private fun LoadedPage(state: UiState.Loaded, vm: CollectionViewModel) {
     var menu by remember { mutableStateOf<ItemSummary?>(null) }
     var confirmDelete by remember { mutableStateOf<ItemSummary?>(null) }
 
-    Page(state, onPrimary = vm::primaryAction, onFilm = vm::open, onFilmMenu = { menu = it })
+    Page(state, onPrimary = vm::primaryAction, onFilm = vm::open, onFilmMenu = { menu = it }, refocus = vm.refocus)
 
     menu?.let { film ->
         val watched = film.watched()
@@ -128,9 +132,11 @@ private fun Page(
     onPrimary: () -> Unit,
     onFilm: (ItemSummary) -> Unit,
     onFilmMenu: (ItemSummary) -> Unit,
+    refocus: Flow<FocusTarget>,
 ) {
     val collection = state.detail.collection
     val primaryFocus = remember { FocusRequester() }
+    val filmFocus = remember { mutableMapOf<Int, FocusRequester>() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // As on the show page: coming back from the player focus must be put on the main button again.
@@ -177,12 +183,28 @@ private fun Page(
                         .onFocusChanged { if (it.hasFocus) scope.launch { scroll.animateScrollTo(scroll.maxValue) } },
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    state.detail.films.forEach { film -> FilmRow(film, onClick = { onFilm(film) }, onLongClick = { onFilmMenu(film) }) }
+                    state.detail.films.forEach { film ->
+                        key(film.id) {
+                            FilmRow(
+                                film, onClick = { onFilm(film) }, onLongClick = { onFilmMenu(film) },
+                                focusRequester = filmFocus.getOrPut(film.id) { FocusRequester() },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
     LaunchedEffect(Unit) { runCatching { primaryFocus.requestFocus() } }
+    // A delete took the focused row away: once the reloaded list is composed, focus the row that took its place
+    // (otherwise focus falls out of the page, to the sidebar).
+    var refocusTo by remember { mutableStateOf<Pair<Int, FocusTarget>?>(null) }
+    LaunchedEffect(refocus) { refocus.collect { target -> refocusTo = (refocusTo?.first ?: 0) + 1 to target } }
+    LaunchedEffect(refocusTo) {
+        val target = refocusTo?.second ?: return@LaunchedEffect
+        val requester = (target as? FocusTarget.Film)?.let { filmFocus[it.id] } ?: primaryFocus
+        runCatching { requester.requestFocus() }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (shownBefore && !resumedHere) runCatching { primaryFocus.requestFocus() }
         resumedHere = true
@@ -192,12 +214,12 @@ private fun Page(
 
 /** A film of the collection: poster, title, `year · runtime`, and a ✓ when watched or a progress bar when started. */
 @Composable
-private fun FilmRow(film: ItemSummary, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun FilmRow(film: ItemSummary, onClick: () -> Unit, onLongClick: () -> Unit, focusRequester: FocusRequester) {
     val progress = film.progress?.takeIf { !it.watched && it.duration > 0 && it.position > 0 }
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = Modifier.fillMaxWidth().menuKey(onLongClick),
+        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).menuKey(onLongClick),
         shape = CardStyle.shape,
         scale = CardStyle.scale,
         border = CardStyle.border,

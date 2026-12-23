@@ -87,6 +87,13 @@ class HomeViewModel(
     private val _navEvents = MutableSharedFlow<NavEvent>(extraBufferCapacity = 8)
     val navEvents: SharedFlow<NavEvent> = _navEvents.asSharedFlow()
 
+    private val _refocus = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /**
+     * A reload took the focused card away (deleted, or a collection down to one film): the screen puts focus on a
+     * card again ([UiState.Loaded.focused]). Not after choosing a genre, which keeps focus on the chips.
+     */
+    val refocus: SharedFlow<Unit> = _refocus.asSharedFlow()
+
     private val _deleteConfirm = MutableStateFlow<DeleteConfirm?>(null)
     val deleteConfirm: StateFlow<DeleteConfirm?> = _deleteConfirm.asStateFlow()
 
@@ -267,9 +274,12 @@ class HomeViewModel(
         }
         val rows = page.rows.filter { it.cards.isNotEmpty() }
         val cards = rows.flatMap { it.cards }
-        val previous = (_state.value as? UiState.Loaded)?.focused?.let(::identity)
-        val focused = cards.firstOrNull { previous != null && identity(it) == previous } ?: cards.firstOrNull()
+        val before = _state.value as? UiState.Loaded
+        val previous = before?.focused?.let(::identity)
+        val kept = cards.firstOrNull { previous != null && identity(it) == previous }
+        val focused = kept ?: cards.firstOrNull()
         _state.value = UiState.Loaded(rows, focused, page.genres.orEmpty(), genre, page.random)
+        if (previous != null && kept == null && focused != null && before.genre == genre) _refocus.tryEmit(Unit)
         true
     } catch (e: ApiException) {
         when {
