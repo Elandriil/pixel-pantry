@@ -72,6 +72,33 @@ class ApiClientTest {
         assertEquals(10.5, ic.item.progress?.position ?: 0.0, 0.0)
     }
 
+    @Test fun categoryWithAGenreEncodesItAsAQueryValue() = runTest {
+        reply("""{"category":"tv","rows":[],"genres":[{"name":"Sci-Fi & Fantasy","count":7},{"name":"Drama","count":3}],"random":false}""")
+        val page = client.category("tv", "Sci-Fi & Fantasy")
+        assertEquals("/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy", server.takeRequest().path)
+        assertEquals(listOf(GenreCount("Sci-Fi & Fantasy", 7), GenreCount("Drama", 3)), page.genres)
+        reply("""{"category":"tv","rows":[]}""")
+        val older = client.category("tv")
+        assertEquals("/api/categories/tv", server.takeRequest().path)
+        assertNull(older.genres)
+        assertFalse(older.random)
+    }
+
+    @Test fun randomMovieSendsGenreAndNotOnlyWhenSetAndReturnsNullOn404() = runTest {
+        val film = """{"id":20,"type":"movie","category":"movies","title":"Heat","addedAt":1}"""
+        reply(film)
+        assertEquals(20, client.randomMovie(null, null)?.id)
+        assertEquals("/api/movies/random", server.takeRequest().path)
+        reply(film)
+        client.randomMovie("Sci-Fi & Fantasy", 5)
+        assertEquals("/api/movies/random?genre=Sci-Fi%20%26%20Fantasy&not=5", server.takeRequest().path)
+        reply(film)
+        client.randomMovie(null, 5)
+        assertEquals("/api/movies/random?not=5", server.takeRequest().path)
+        reply("""{"error":"No movies"}""", code = 404)
+        assertNull(client.randomMovie("Drama", null))
+    }
+
     @Test fun showParsesTheMissingSummaryWhenPresentAndWithoutIt() = runTest {
         reply("""{"show":$show,"seasons":[],"fileCount":3,"missing":{"count":4,"ranges":["S02E05–E08"]}}""")
         assertEquals(MissingSummary(4, listOf("S02E05–E08")), client.show(1).missing)

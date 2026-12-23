@@ -54,6 +54,7 @@ class ShowViewModelTest {
 
     private var showBody: () -> MockResponse = { json(showFixture(resume = s2e4InProgress)) }
     private var movieBody: () -> MockResponse = { json(movieFixture(progress = null)) }
+    private var randomBody: () -> MockResponse = { json("""{"id":21,"type":"movie","category":"movies","title":"Ronin","addedAt":1}""") }
     private var deleteBody: () -> MockResponse = { json("""{"trashed":["a.mkv","b.mkv"]}""") }
     private var watchedBody: () -> MockResponse = { json("""{"ok":true}""") }
 
@@ -67,6 +68,7 @@ class ShowViewModelTest {
         movedToRecycleBin = "Moved to Recycle Bin",
         couldNotRefresh = "Could not refresh",
         missing = { count, ranges -> "$count episodes not on the PC: $ranges" },
+        randomNone = "No films to pick from",
     )
 
     @Before fun setUp() {
@@ -80,6 +82,8 @@ class ShowViewModelTest {
                 return when (line) {
                     "GET /api/shows/1" -> { showLoads.incrementAndGet(); showBody() }
                     "GET /api/shows/2" -> json(specialsOnlyFixture)
+                    "GET /api/movies/random?not=20" -> randomBody()
+                    "GET /api/movies/random?genre=Drama&not=20" -> randomBody()
                     "GET /api/items/20" -> { movieLoads.incrementAndGet(); movieBody() }
                     "POST /api/shows/1/watched", "POST /api/items/12/watched", "POST /api/items/20/watched" -> watchedBody()
                     "DELETE /api/shows/1", "DELETE /api/movies/20" -> deleteBody()
@@ -116,9 +120,9 @@ class ShowViewModelTest {
         }
     }
 
-    private fun movieVm(): ShowViewModel {
+    private fun movieVm(random: RandomPick? = null): ShowViewModel {
         toaster = Toaster(toastScope)
-        return ShowViewModel(api, showId = null, movieItemId = 20, toaster = toaster, strings = strings) { reconnects.incrementAndGet() }
+        return ShowViewModel(api, showId = null, movieItemId = 20, toaster = toaster, strings = strings, random = random) { reconnects.incrementAndGet() }
     }
 
     private fun TestScope.collectEvents(vm: ShowViewModel): MutableList<NavEvent> {
@@ -428,6 +432,39 @@ class ShowViewModelTest {
         awaitRealTime { !vm.deleting.value }
         vm.primaryAction()
         assertEquals(listOf<NavEvent>(NavEvent.Player(12, fromStart = false)), events)
+    }
+
+    @Test fun aFilmOpenedByRandomMovieOffersAnotherOneAndSwapsThePage() = runTest {
+        val vm = movieVm(RandomPick("Drama"))
+        assertTrue(vm.loaded().another)
+        val events = collectEvents(vm)
+        vm.another()
+        awaitRealTime { events.isNotEmpty() }
+        assertEquals(listOf<NavEvent>(NavEvent.Replace(21, "Drama")), events)
+        assertTrue("GET /api/movies/random?genre=Drama&not=20" in requests)
+    }
+
+    @Test fun anotherWithoutAGenreSendsOnlyTheCurrentFilm() = runTest {
+        val vm = movieVm(RandomPick(null))
+        vm.loaded()
+        val events = collectEvents(vm)
+        vm.another()
+        awaitRealTime { events.isNotEmpty() }
+        assertTrue("GET /api/movies/random?not=20" in requests)
+    }
+
+    @Test fun anotherToastsWhenNoOtherFilmIsLeft() = runTest {
+        randomBody = { MockResponse().setResponseCode(404).setBody("""{"error":"No movies"}""") }
+        val vm = movieVm(RandomPick("Drama"))
+        vm.loaded()
+        val events = collectEvents(vm)
+        vm.another()
+        awaitRealTime { toaster.current.value == "No films to pick from" }
+        assertTrue(events.isEmpty())
+    }
+
+    @Test fun aFilmOpenedFromACardHasNoAnotherButton() = runTest {
+        assertEquals(false, movieVm().loaded().another)
     }
 
     private companion object {

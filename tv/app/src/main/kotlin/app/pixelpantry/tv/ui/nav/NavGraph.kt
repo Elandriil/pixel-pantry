@@ -40,6 +40,7 @@ import app.pixelpantry.tv.ui.search.SearchScreen
 import app.pixelpantry.tv.ui.search.SearchViewModel
 import app.pixelpantry.tv.ui.settings.SettingsScreen
 import app.pixelpantry.tv.ui.settings.SettingsViewModel
+import app.pixelpantry.tv.ui.show.RandomPick
 import app.pixelpantry.tv.ui.show.ShowScreen
 import app.pixelpantry.tv.ui.show.ShowViewModel
 import app.pixelpantry.tv.ui.update.UpdateDialogs
@@ -55,7 +56,8 @@ object Routes {
     const val CONNECT = "connect?change={change}&pair={pair}"
     const val HOME = "home/{category}"
     const val SHOW = "show/{id}"
-    const val MOVIE = "movie/{id}"
+    /** `random=true`: opened by "Random movie" (the page has "Another one"); `genre`: the genre that pick was made in. */
+    const val MOVIE = "movie/{id}?random={random}&genre={genre}"
     const val PLAYER = "player/{itemId}?fromStart={fromStart}"
     const val SEARCH = "search"
     const val HISTORY = "history"
@@ -68,7 +70,8 @@ object Routes {
     fun pair(address: String) = "connect?change=true&pair=${android.net.Uri.encode(address)}"
     fun home(category: String) = "home/$category"
     fun show(id: Int) = "show/$id"
-    fun movie(id: Int) = "movie/$id"
+    fun movie(id: Int, random: Boolean = false, genre: String? = null) =
+        "movie/$id?random=$random" + (genre?.let { "&genre=${android.net.Uri.encode(it)}" } ?: "")
     fun player(itemId: Int, fromStart: Boolean = false) = "player/$itemId?fromStart=$fromStart"
 }
 
@@ -114,7 +117,7 @@ fun NavGraph(container: AppContainer) {
     val nav = rememberNavController()
     fun homeFactory(category: String) = HomeViewModel.Factory(
         container.api, category, container.libraryScanner, container.toaster, container.couldNotRefresh,
-        container.showStrings.movedToRecycleBin, container::reconnect,
+        container.showStrings.movedToRecycleBin, container.genreMemory, container.showStrings.randomNone, container::reconnect,
     )
 
     /** An Unreachable screen's "Change server": the connect form over the current page (BACK returns to it). */
@@ -131,7 +134,7 @@ fun NavGraph(container: AppContainer) {
         if (!entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         val route = when (event) {
             is HomeViewModel.NavEvent.Player -> Routes.player(event.itemId)
-            is HomeViewModel.NavEvent.Movie -> Routes.movie(event.itemId)
+            is HomeViewModel.NavEvent.Movie -> Routes.movie(event.itemId, event.random, event.genre)
             is HomeViewModel.NavEvent.Show -> Routes.show(event.showId)
         }
         nav.navigate(route) { launchSingleTop = true }
@@ -144,6 +147,11 @@ fun NavGraph(container: AppContainer) {
             is ShowViewModel.NavEvent.Player ->
                 nav.navigate(Routes.player(event.itemId, event.fromStart)) { launchSingleTop = true }
             ShowViewModel.NavEvent.Back -> nav.popBackStack()
+            // The new film takes this page's place: BACK from any offered film lands on the page it all began on.
+            is ShowViewModel.NavEvent.Replace -> nav.navigate(Routes.movie(event.itemId, random = true, genre = event.genre)) {
+                popUpTo(Routes.MOVIE) { inclusive = true }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -159,10 +167,10 @@ fun NavGraph(container: AppContainer) {
 
     /** A show or movie page: the sidebar highlights the page it was opened from. */
     @Composable
-    fun DetailPage(backStack: NavBackStackEntry, showId: Int?, movieItemId: Int?) {
+    fun DetailPage(backStack: NavBackStackEntry, showId: Int?, movieItemId: Int?, random: RandomPick? = null) {
         val vm: ShowViewModel = viewModel(
             factory = ShowViewModel.Factory(
-                container.api, showId, movieItemId, container.toaster, container.showStrings, container::reconnect,
+                container.api, showId, movieItemId, container.toaster, container.showStrings, random, container::reconnect,
             ),
         )
         val selected = remember(backStack) { sidebarEntryForPrevious(nav.previousBackStackEntry) }
@@ -228,8 +236,19 @@ fun NavGraph(container: AppContainer) {
                 composable(Routes.SHOW, arguments = listOf(navArgument("id") { type = NavType.IntType })) {
                     DetailPage(it, showId = it.arguments?.getInt("id") ?: 0, movieItemId = null)
                 }
-                composable(Routes.MOVIE, arguments = listOf(navArgument("id") { type = NavType.IntType })) {
-                    DetailPage(it, showId = null, movieItemId = it.arguments?.getInt("id") ?: 0)
+                composable(
+                    Routes.MOVIE,
+                    arguments = listOf(
+                        navArgument("id") { type = NavType.IntType },
+                        navArgument("random") { type = NavType.BoolType; defaultValue = false },
+                        navArgument("genre") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    ),
+                ) {
+                    val random = it.arguments?.getBoolean("random") == true
+                    DetailPage(
+                        it, showId = null, movieItemId = it.arguments?.getInt("id") ?: 0,
+                        random = if (random) RandomPick(it.arguments?.getString("genre")) else null,
+                    )
                 }
                 composable(
                     Routes.PLAYER,

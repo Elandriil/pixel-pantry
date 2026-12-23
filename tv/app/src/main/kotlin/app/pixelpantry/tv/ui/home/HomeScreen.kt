@@ -79,7 +79,10 @@ fun HomeScreen(
             if (s.rows.isEmpty()) EmptyLibrary(onRescan = vm::rescan)
             else {
                 var menu by remember { mutableStateOf<HomeViewModel.CardTarget?>(null) }
-                Rows(s, onFocus = vm::onFocus, onClick = vm::open, onLongClick = { card -> vm.menuTarget(card)?.let { menu = it } })
+                Rows(
+                    s, onFocus = vm::onFocus, onClick = vm::open, onLongClick = { card -> vm.menuTarget(card)?.let { menu = it } },
+                    onGenre = vm::selectGenre, onRandom = vm::randomMovie,
+                )
                 menu?.let { target -> CardMenu(target, vm, onDismiss = { menu = null }) }
                 DeleteDialog(vm)
             }
@@ -124,6 +127,8 @@ private fun Rows(
     onFocus: (Card) -> Unit,
     onClick: (Card) -> Unit,
     onLongClick: (Card) -> Unit,
+    onGenre: (String?) -> Unit,
+    onRandom: () -> Unit,
 ) {
     // One requester follows the focused card (row + key: a card can sit in two rows). It is the target when
     // focus enters the rows — on first load, on return from a detail page, from the sidebar — so focus always
@@ -152,6 +157,11 @@ private fun Rows(
                     contentPadding = PaddingValues(bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (hasChipRow(state)) {
+                        item(key = "genres") {
+                            GenreChips(state.genres, state.genre, state.random, onGenre, onRandom, cards = lastFocused)
+                        }
+                    }
                     state.rows.forEach { row ->
                         if (row.key == ALL_ROW) {
                             // "All (A–Z)" is a vertical poster grid (spec): the title, then lines of posters.

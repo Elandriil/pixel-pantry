@@ -25,6 +25,7 @@ import app.pixelpantry.tv.settings.SettingsRepo
 import app.pixelpantry.tv.ui.components.Toaster
 import app.pixelpantry.tv.ui.history.HistoryViewModel
 import app.pixelpantry.tv.ui.settings.SettingsViewModel
+import app.pixelpantry.tv.ui.home.GenreMemory
 import app.pixelpantry.tv.ui.show.ShowViewModel
 import app.pixelpantry.tv.update.AndroidApkInstaller
 import app.pixelpantry.tv.update.AppUpdater
@@ -67,6 +68,9 @@ class AppContainer(private val app: Application, private val dataStoreOverride: 
     val resolver: ServerResolver by lazy { ServerResolver(serverStore, discovery, ServerResolver.apiProbe(api)) }
     val scope: CoroutineScope = appScope { Log.e("PixelPantry", "Uncaught failure in the app scope", it) }
     val toaster = Toaster(scope)
+
+    /** The genre chosen on each section page, for as long as the app runs. */
+    val genreMemory = GenreMemory()
     val libraryScanner: LibraryScanner by lazy {
         LibraryScanner(
             api, toaster, scope,
@@ -114,6 +118,7 @@ class AppContainer(private val app: Application, private val dataStoreOverride: 
             movedToRecycleBin = app.getString(R.string.delete_moved),
             couldNotRefresh = couldNotRefresh,
             missing = { count, ranges -> app.resources.getQuantityString(R.plurals.show_missing, count, count, ranges) },
+            randomNone = app.getString(R.string.random_none),
         )
     }
     val playerStrings: PlayerViewModel.Strings by lazy {

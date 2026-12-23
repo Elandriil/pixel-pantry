@@ -68,6 +68,10 @@
     <string name="show_resume_episode">Resume %1$s · %2$s</string>
     <string name="show_mark_season_watched">Mark season watched</string>
     <string name="show_mark_season_unwatched">Mark season unwatched</string>
+    <string name="genre_all">All</string>
+    <string name="random_movie">Random movie</string>
+    <string name="random_another">Another one</string>
+    <string name="random_none">No films to pick from</string>
     <string name="show_more">⋯</string>
     <string name="show_rating">★ %1$.1f</string>
     <plurals name="show_seasons">

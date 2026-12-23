@@ -135,6 +135,7 @@ private fun DetailPage(state: UiState.Loaded, vm: ShowViewModel) {
         onPrimary = vm::primaryAction,
         onSecondary = { vm.markSeasonWatched(state.selectedSeason, !state.seasonWatched) },
         onMore = { menu = MenuTarget.Page },
+        onAnother = vm::another,
         onSelectSeason = vm::selectSeason,
         onEpisodeClick = { vm.play(it, fromStart = false) },
         onEpisodeMenu = { menu = MenuTarget.Episode(it) },
@@ -190,6 +191,7 @@ private fun Page(
     onPrimary: () -> Unit,
     onSecondary: () -> Unit,
     onMore: () -> Unit,
+    onAnother: () -> Unit,
     onSelectSeason: (Int) -> Unit,
     onEpisodeClick: (ItemSummary) -> Unit,
     onEpisodeMenu: (ItemSummary) -> Unit,
@@ -220,6 +222,7 @@ private fun Page(
                         onPrimary = onPrimary,
                         onSecondary = onSecondary,
                         onMore = onMore,
+                        onAnother = onAnother,
                         modifier = Modifier.padding(start = SideMargin, end = SideMargin, top = 40.dp),
                     )
                 }
@@ -270,6 +273,7 @@ private fun Header(
     onPrimary: () -> Unit,
     onSecondary: () -> Unit,
     onMore: () -> Unit,
+    onAnother: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val poster = state.show?.poster ?: state.movie?.poster
@@ -310,6 +314,7 @@ private fun Header(
                 FocusableButton(state.primaryLabel, onPrimary, focusRequester = primaryFocus, enabled = !deleting)
                 state.secondaryLabel?.let { FocusableButton(it, onSecondary, enabled = !deleting) }
                 FocusableButton(stringResource(R.string.show_more), onMore)
+                if (state.another) FocusableButton(stringResource(R.string.random_another), onAnother, enabled = !deleting)
             }
         }
     }

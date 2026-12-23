@@ -64,7 +64,16 @@ sealed class Card {
 data class Row(val key: String, val title: String, val cards: List<Card>)
 
 @Serializable
-data class CategoryPage(val category: String, val rows: List<Row>)
+data class GenreCount(val name: String, val count: Int)
+
+/** [genres] and [random] come from servers that know genre filtering; an older server sends neither. */
+@Serializable
+data class CategoryPage(
+    val category: String,
+    val rows: List<Row>,
+    val genres: List<GenreCount>? = null,
+    val random: Boolean = false,
+)
 
 @Serializable
 data class SeasonDetail(

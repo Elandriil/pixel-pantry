@@ -54,7 +54,18 @@ class ApiClient(private val http: OkHttpClient, private val json: Json) : Update
     suspend fun pair(candidate: String, pin: String): PairResponse =
         execute("POST", "/api/pair", body { put("pin", pin) }, emptyList(), PairResponse.serializer(), candidate, authorize = false)
     suspend fun home(): CategoryPage = get("/api/home")
-    suspend fun category(c: String): CategoryPage = get("/api/categories/$c")
+    suspend fun category(c: String, genre: String? = null): CategoryPage =
+        get("/api/categories/$c", *listOfNotNull(genre?.let { "genre" to it }).toTypedArray())
+
+    /** A random film for the "Random movie" button; null when there is none to pick (404). */
+    suspend fun randomMovie(genre: String?, not: Int?): ItemSummary? = try {
+        get<ItemSummary>(
+            "/api/movies/random",
+            *listOfNotNull(genre?.let { "genre" to it }, not?.let { "not" to it.toString() }).toTypedArray(),
+        )
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
     suspend fun show(id: Int): ShowDetail = get("/api/shows/$id")
     suspend fun item(id: Int): ItemDetail = get("/api/items/$id")
     suspend fun search(q: String): SearchResponse = get("/api/search", "q" to q)

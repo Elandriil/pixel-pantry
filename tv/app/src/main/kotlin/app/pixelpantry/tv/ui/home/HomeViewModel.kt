@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.pixelpantry.tv.api.ApiClient
 import app.pixelpantry.tv.api.ApiException
 import app.pixelpantry.tv.api.Card
+import app.pixelpantry.tv.api.GenreCount
 import app.pixelpantry.tv.api.Row
 import app.pixelpantry.tv.library.LibraryScanner
 import app.pixelpantry.tv.ui.components.Toaster
@@ -36,6 +37,10 @@ class HomeViewModel(
     private val couldNotRefresh: String,
     /** Toast after a card's "Delete from PC". */
     private val movedToRecycleBin: String,
+    /** The genre chosen per section, kept while the app runs. */
+    private val genreMemory: GenreMemory,
+    /** Toast when "Random movie" finds no film. */
+    private val randomNone: String,
     /** Resolves the server once more (see `AppContainer.reconnect`); run by [retry]. */
     private val reconnect: suspend () -> Unit,
 ) : ViewModel() {
@@ -46,12 +51,21 @@ class HomeViewModel(
         /** The first load got no answer from [baseUrl]. */
         data class Unreachable(val baseUrl: String, val pairingRequired: Boolean = false) : UiState
         /** [rows] holds only non-empty rows; an empty list means an empty library. [focused] feeds the hero. */
-        data class Loaded(val rows: List<Row>, val focused: Card?) : UiState
+        data class Loaded(
+            val rows: List<Row>,
+            val focused: Card?,
+            /** The section's genres, most titles first; empty on Home and from an older server. */
+            val genres: List<GenreCount> = emptyList(),
+            /** The chosen genre; null is "All". */
+            val genre: String? = null,
+            /** The "Random movie" button is offered. */
+            val random: Boolean = false,
+        ) : UiState
     }
 
     sealed class NavEvent {
         data class Player(val itemId: Int) : NavEvent()
-        data class Movie(val itemId: Int) : NavEvent()
+        data class Movie(val itemId: Int, val random: Boolean = false, val genre: String? = null) : NavEvent()
         data class Show(val showId: Int) : NavEvent()
     }
 
@@ -108,6 +122,26 @@ class HomeViewModel(
         loadJob = viewModelScope.launch {
             reconnect()
             fetch()
+        }
+    }
+
+    /** A genre chip ([name]) or "All" (null): remembered for this section, and the page reloads. */
+    fun selectGenre(name: String?) {
+        if (category == "home") return
+        genreMemory.set(category, name)
+        load()
+    }
+
+    /** "Random movie": opens the film the server picks (among the chosen genre), or toasts when there is none. */
+    fun randomMovie() {
+        val genre = (_state.value as? UiState.Loaded)?.genre
+        viewModelScope.launch {
+            try {
+                val pick = api.randomMovie(genre, null)
+                if (pick == null) toaster.show(randomNone) else _navEvents.emit(NavEvent.Movie(pick.id, random = true, genre = genre))
+            } catch (e: ApiException) {
+                toaster.show(e.message.orEmpty())
+            }
         }
     }
 
@@ -212,12 +246,19 @@ class HomeViewModel(
     private suspend fun fetch(): Boolean = try {
         // Restored after process death before any server was resolved: resolve first.
         if (api.baseUrl.isBlank()) reconnect()
-        val page = if (category == "home") api.home() else api.category(category)
+        var genre = if (category == "home") null else genreMemory.get(category)
+        var page = if (category == "home") api.home() else api.category(category, genre)
+        if (genre != null && page.genres.orEmpty().none { it.name == genre }) {
+            // The section no longer has this genre (its titles are gone, or the server cannot filter): back to All.
+            genreMemory.set(category, null)
+            genre = null
+            page = api.category(category)
+        }
         val rows = page.rows.filter { it.cards.isNotEmpty() }
         val cards = rows.flatMap { it.cards }
         val previous = (_state.value as? UiState.Loaded)?.focused?.let(::identity)
         val focused = cards.firstOrNull { previous != null && identity(it) == previous } ?: cards.firstOrNull()
-        _state.value = UiState.Loaded(rows, focused)
+        _state.value = UiState.Loaded(rows, focused, page.genres.orEmpty(), genre, page.random)
         true
     } catch (e: ApiException) {
         when {
@@ -240,10 +281,12 @@ class HomeViewModel(
         private val toaster: Toaster,
         private val couldNotRefresh: String,
         private val movedToRecycleBin: String,
+        private val genreMemory: GenreMemory,
+        private val randomNone: String,
         private val reconnect: suspend () -> Unit,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            HomeViewModel(api, category, scanner, toaster, couldNotRefresh, movedToRecycleBin, reconnect) as T
+            HomeViewModel(api, category, scanner, toaster, couldNotRefresh, movedToRecycleBin, genreMemory, randomNone, reconnect) as T
     }
 }

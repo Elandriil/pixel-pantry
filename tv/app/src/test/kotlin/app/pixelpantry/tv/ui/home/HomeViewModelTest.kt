@@ -50,6 +50,9 @@ class HomeViewModelTest {
     private var scanStates = listOf("scanning", "idle")
     private var lastError: String? = null
     private var homeBody: () -> MockResponse = { json(homeFixture) }
+    private var tvBody: String = tvFixture
+    private var randomBody: () -> MockResponse = { json(randomItem) }
+    private val genreMemory = GenreMemory()
     private var writeReply: () -> MockResponse = { json("""{"ok":true,"trashed":["a.mkv"]}""") }
     private val writeBodies = ConcurrentLinkedQueue<String>()
 
@@ -71,7 +74,13 @@ class HomeViewModelTest {
                     "/api/shows/1/watched", "/api/items/20/watched" -> writeReply()
                     "/api/shows/1" -> if (request.method == "DELETE") writeReply() else json(showDetail)
                     "/api/movies/20" -> writeReply()
-                    "/api/categories/tv" -> json(tvFixture)
+                    "/api/categories/tv" -> json(tvBody)
+                    "/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy" -> json(tvGenreFixture)
+                    "/api/categories/tv?genre=Western" -> json(tvBody)
+                    "/api/categories/anime" -> json(tvFixture)
+                    "/api/categories/movies" -> json(moviesFixture)
+                    "/api/categories/movies?genre=Drama" -> json(moviesFixture)
+                    "/api/movies/random", "/api/movies/random?genre=Drama" -> randomBody()
                     "/api/scan" -> json("""{"status":${status("scanning")}}""").setResponseCode(202)
                     "/api/scan/status" -> {
                         val n = statusPolls.getAndIncrement()
@@ -111,7 +120,7 @@ class HomeViewModelTest {
 
     private fun TestScope.newVm(category: String = "home", scanner: LibraryScanner = scanner()): HomeViewModel {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { toaster.current.filterNotNull().collect { toasts += it } }
-        return HomeViewModel(api, category, scanner, toaster, couldNotRefresh = "Could not refresh", movedToRecycleBin = "Moved to Recycle Bin") {
+        return HomeViewModel(api, category, scanner, toaster, couldNotRefresh = "Could not refresh", movedToRecycleBin = "Moved to Recycle Bin", genreMemory = genreMemory, randomNone = "No films to pick from") {
             reconnects.incrementAndGet()
             onReconnect()
         }
@@ -399,6 +408,90 @@ class HomeViewModelTest {
         assertEquals(1, homeLoads.get())
     }
 
+    @Test fun genresAndTheRandomFlagLoadIntoThePage() = runTest {
+        tvBody = tvWithGenres
+        val loaded = newVm("tv").loaded()
+        assertEquals(listOf("Drama", "Comedy", "Sci-Fi & Fantasy"), loaded.genres.map { it.name })
+        assertEquals(14, loaded.genres.first().count)
+        assertEquals(null, loaded.genre)
+        assertEquals(false, loaded.random)
+        assertTrue(newVm("movies").loaded().random)
+    }
+
+    @Test fun anOlderServerSendsNoGenresAndNoRandom() = runTest {
+        val loaded = newVm("tv").loaded()
+        assertTrue(loaded.genres.isEmpty())
+        assertEquals(false, loaded.random)
+    }
+
+    @Test fun selectingAGenreLoadsItEncodedAndIsRememberedForThatCategoryOnly() = runTest {
+        tvBody = tvWithGenres
+        val vm = newVm("tv")
+        vm.loaded()
+        vm.selectGenre("Sci-Fi & Fantasy")
+        val chosen = withContext(Dispatchers.Default) { withTimeout(5_000) { vm.state.first { it is UiState.Loaded && it.genre != null } } } as UiState.Loaded
+        assertTrue("GET /api/categories/tv?genre=Sci-Fi%20%26%20Fantasy" in requests)
+        assertEquals("Sci-Fi & Fantasy", chosen.genre)
+        assertEquals(listOf("all"), chosen.rows.map { it.key })
+        assertEquals("Sci-Fi & Fantasy", genreMemory.get("tv"))
+
+        requests.clear()
+        val second = newVm("tv")
+        assertEquals("Sci-Fi & Fantasy", second.loaded().genre)
+        assertEquals(listOf("GET /api/categories/tv?genre=Sci-Fi%20%26%20Fantasy"), requests.toList())
+
+        requests.clear()
+        assertEquals(null, newVm("anime").loaded().genre)
+        assertEquals(listOf("GET /api/categories/anime"), requests.toList())
+    }
+
+    @Test fun allClearsTheChosenGenre() = runTest {
+        tvBody = tvWithGenres
+        genreMemory.set("tv", "Sci-Fi & Fantasy")
+        val vm = newVm("tv")
+        assertEquals("Sci-Fi & Fantasy", vm.loaded().genre)
+        requests.clear()
+        vm.selectGenre(null)
+        awaitRealTime { "GET /api/categories/tv" in requests }
+        assertEquals(null, genreMemory.get("tv"))
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.state.first { it is UiState.Loaded && it.genre == null } } }
+    }
+
+    @Test fun aRememberedGenreTheSectionNoLongerHasIsDroppedWithOneMoreLoad() = runTest {
+        tvBody = tvWithGenres
+        genreMemory.set("tv", "Western")
+        val vm = newVm("tv")
+        awaitRealTime { requests.toList() == listOf("GET /api/categories/tv?genre=Western", "GET /api/categories/tv") }
+        assertEquals(null, genreMemory.get("tv"))
+        assertEquals(null, vm.loaded().genre)
+    }
+
+    @Test fun randomMovieOpensThePickedFilmAndCarriesTheChosenGenre() = runTest {
+        val vm = newVm("movies")
+        vm.loaded()
+        val events = mutableListOf<NavEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.navEvents.toList(events) }
+        vm.randomMovie()
+        awaitRealTime { events.isNotEmpty() }
+        assertEquals(listOf<NavEvent>(NavEvent.Movie(20, random = true, genre = null)), events)
+        assertTrue("GET /api/movies/random" in requests)
+
+        vm.selectGenre("Drama")
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.state.first { it is UiState.Loaded && it.genre == "Drama" } } }
+        vm.randomMovie()
+        awaitRealTime { events.size == 2 }
+        assertEquals(NavEvent.Movie(20, random = true, genre = "Drama"), events[1])
+        assertTrue("GET /api/movies/random?genre=Drama" in requests)
+    }
+
+    @Test fun randomMovieToastsWhenThereIsNothingToPick() = runTest {
+        randomBody = { MockResponse().setResponseCode(404).setBody("""{"error":"No movies"}""") }
+        val vm = newVm("movies")
+        vm.loaded()
+        vm.randomMovie()
+        awaitRealTime { "No films to pick from" in toasts }
+    }
+
     private companion object {
         val showDetail = """{"show":{"id":1,"category":"tv","title":"Severance","episodeCount":9,"addedAt":5},"seasons":[],"fileCount":9}"""
 
@@ -414,5 +507,12 @@ class HomeViewModelTest {
             {"key":"continue","title":"Continue watching","cards":[]},
             {"key":"recent","title":"Recently added","cards":[{"kind":"show","show":$show}]},
             {"key":"all","title":"All","cards":[{"kind":"show","show":$show}]}]}"""
+
+        val genres3 = """[{"name":"Drama","count":14},{"name":"Comedy","count":9},{"name":"Sci-Fi & Fantasy","count":7}]"""
+        val randomItem = """{"id":20,"type":"movie","category":"movies","title":"Heat","addedAt":1}"""
+        val tvWithGenres = tvFixture.trimEnd().removeSuffix("}") + ""","genres":$genres3}"""
+        val tvGenreFixture = """{"category":"tv","genres":$genres3,"rows":[
+            {"key":"all","title":"Sci-Fi & Fantasy","cards":[{"kind":"show","show":$show}]}]}"""
+        val moviesFixture = tvFixture.replace("\"tv\"", "\"movies\"").trimEnd().removeSuffix("}") + ""","genres":$genres3,"random":true}"""
     }
 }

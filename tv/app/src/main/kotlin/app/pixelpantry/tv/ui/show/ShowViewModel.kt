@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** The film page was opened by "Random movie": [genre] is the chosen genre (null for All), kept by "Another one". */
+data class RandomPick(val genre: String?)
+
 /**
  * The detail page of a show ([showId]) or a movie ([movieItemId], an item id); exactly one is set. Loads the
  * page, works out the primary (Resume / Play) and secondary (mark season) buttons, and runs the page's actions.
@@ -33,6 +36,8 @@ class ShowViewModel(
     private val movieItemId: Int?,
     private val toaster: Toaster,
     private val strings: Strings,
+    /** Set when "Random movie" opened this page: it then has the button "Another one". */
+    private val random: RandomPick? = null,
     /** Resolves the server once more (see `AppContainer.reconnect`); run by [retry]. */
     private val reconnect: suspend () -> Unit,
 ) : ViewModel() {
@@ -53,6 +58,8 @@ class ShowViewModel(
         val couldNotRefresh: String,
         /** "4 episodes not on the PC: S02E05–E08". */
         val missing: (count: Int, ranges: String) -> String,
+        /** Toast when "Another one" finds no film. */
+        val randomNone: String,
     )
 
     sealed interface UiState {
@@ -82,6 +89,8 @@ class ShowViewModel(
             val allWatched: Boolean = false,
             /** Which aired episodes are not on the disk; null when none, for a movie and from an older server. */
             val missingLine: String? = null,
+            /** The film page was opened by "Random movie": the button "Another one" follows the others. */
+            val another: Boolean = false,
         ) : UiState {
             val title: String get() = show?.title ?: movie?.title.orEmpty()
             val selected: SeasonDetail? get() = seasons.firstOrNull { it.number == selectedSeason }
@@ -91,6 +100,8 @@ class ShowViewModel(
     sealed class NavEvent {
         data class Player(val itemId: Int, val fromStart: Boolean) : NavEvent()
         data object Back : NavEvent()
+        /** Swap this film page for the page of film [itemId] (another random pick in [genre]). */
+        data class Replace(val itemId: Int, val genre: String?) : NavEvent()
     }
 
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
@@ -168,6 +179,21 @@ class ShowViewModel(
         play(target, fromStart = !target.inProgress())
     }
 
+    /** "Another one": asks for a random film other than this one and swaps the page for it. */
+    fun another() {
+        val pick = random ?: return
+        val id = movieItemId ?: return
+        if (_deleting.value) return
+        viewModelScope.launch {
+            try {
+                val next = api.randomMovie(pick.genre, not = id)
+                if (next == null) toaster.show(strings.randomNone) else _navEvents.emit(NavEvent.Replace(next.id, pick.genre))
+            } catch (e: ApiException) {
+                toaster.show(e.message.orEmpty())
+            }
+        }
+    }
+
     fun markWatched(item: ItemSummary, watched: Boolean) = write { api.setWatched(item.id, watched) }
 
     fun markSeasonWatched(season: Int, watched: Boolean) = write {
@@ -223,7 +249,7 @@ class ShowViewModel(
 
     private suspend fun fetchMovie(id: Int): UiState.Loaded {
         val detail = api.item(id)
-        return derive(UiState.Loaded(null, detail.item, emptyList(), 0, null, fileCount = 1))
+        return derive(UiState.Loaded(null, detail.item, emptyList(), 0, null, fileCount = 1, another = random != null))
     }
 
     /** Fills the button labels and watched flags from the loaded data. */
@@ -261,11 +287,12 @@ class ShowViewModel(
         private val movieItemId: Int?,
         private val toaster: Toaster,
         private val strings: Strings,
+        private val random: RandomPick?,
         private val reconnect: suspend () -> Unit,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            ShowViewModel(api, showId, movieItemId, toaster, strings, reconnect) as T
+            ShowViewModel(api, showId, movieItemId, toaster, strings, random, reconnect) as T
     }
 }
 
