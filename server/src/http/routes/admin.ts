@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { FolderError, listFolders } from "../../fs/folders";
 import { lanAddresses } from "../../net";
 import { isCategory, libraryConflict, newLibraryId, newPairing, type Config, type Library } from "../../config";
+import { episodeRanges, localDate, missingEpisodes } from "../../library/missing";
 import { LOW_CONFIDENCE } from "../../library/scanner";
 import pageCss from "../admin/admin.css" with { type: "text" };
 import pageJs from "../admin/admin.js" with { type: "text" };
@@ -11,6 +12,7 @@ import pageLogic from "../admin/logic.js" with { type: "text" };
 import { jsonBody } from "../body";
 import type { Deps } from "../deps";
 import { HttpError } from "../errors";
+import type { Category, MissingReport } from "../../types";
 
 /**
  * The admin page: one self-contained document, put together once from its four source files. `type: "text"`
@@ -264,6 +266,43 @@ export function adminRoutes(deps: Deps): Hono<Env> {
       })),
     }),
   );
+
+  /** The "Missing episodes" view. Reads the stored episode lists only; the checker is what asks TMDB. */
+  r.get("/admin/api/missing", (c) => {
+    const today = localDate(deps.now());
+    const live = [...repo.listShows("tv"), ...repo.listShows("anime")];
+    const shows: MissingReport["shows"] = [];
+    for (const s of live) {
+      const eps = missingEpisodes(deps.db, s.id, today);
+      if (eps.length === 0) continue;
+      const newestAirDate = eps.reduce((newest, e) => (e.airDate > newest ? e.airDate : newest), "");
+      shows.push({ id: s.id, title: s.title, category: s.category as Category, count: eps.length, ranges: episodeRanges(eps), newestAirDate });
+    }
+    shows.sort((a, b) => b.newestAirDate.localeCompare(a.newestAirDate) || a.title.localeCompare(b.title));
+    const ignored = live
+      .filter((s) => s.missing_ignored === 1)
+      .map((s) => ({ id: s.id, title: s.title }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const { state, checkedAt, lastError } = deps.missing.status();
+    const report: MissingReport = { state, checkedAt, error: lastError, shows, ignored };
+    return c.json(report);
+  });
+
+  /** Does not wait: the view polls the report while `state` is "checking". */
+  r.post("/admin/api/missing/check", (c) => {
+    void deps.missing.check({ force: true });
+    return c.json({ started: true }, 202);
+  });
+
+  r.put("/admin/api/missing/shows/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    const { ignored } = await jsonBody(c);
+    if (typeof ignored !== "boolean") throw new HttpError(400, "ignored must be a boolean");
+    const show = Number.isSafeInteger(id) && id > 0 ? repo.getShow(id) : null;
+    if (!show || show.deleted_at !== null) throw new HttpError(404, "Show not found");
+    repo.setShowMissingIgnored(id, ignored);
+    return c.json({ ok: true });
+  });
 
   r.get("/admin/api/tmdb/search", async (c) => {
     const type = c.req.query("type");

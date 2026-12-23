@@ -572,3 +572,102 @@ test("status says whether the computer is being held awake", async () => {
   expect(await status(makeDeps({ keepAwake: fakeKeepAwake(false) }))).toMatchObject({ keepAwakeSupported: true, keepAwakeHolding: false });
   expect(await status(makeDeps())).toMatchObject({ keepAwakeSupported: false, keepAwakeHolding: false });
 });
+
+/** A matched show with files from season 2 episode 1 on, and TMDB's list of season 2 (`aired[i]` is episode i + 1's air date). */
+function seedMissing(deps: ReturnType<typeof makeDeps>, title: string, have: number[], aired: string[], category: "tv" | "anime" = "tv") {
+  const { showId } = seedShow(deps.repo, { title, category, seasons: [[], have] });
+  deps.repo.updateShowMeta(showId, { tmdb_id: 1000 + showId });
+  deps.repo.replaceTmdbEpisodes(showId, 2, aired.map((air_date, i) => ({ episode: i + 1, title: `E${i + 1}`, air_date })));
+  return showId;
+}
+
+test("the missing report lists shows by newest missing air date, with counts and ranges", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const a = seedMissing(deps, "Severance", [1, 2, 3, 4], ["2022-01-01", "2022-01-08", "2022-01-15", "2022-01-22", "2022-02-01", "2022-02-08", "2022-02-15", "2022-02-22"]);
+  const b = seedMissing(deps, "Frieren", [1, 2, 3], ["2022-01-01", "2022-01-08", "2022-01-15", "2022-03-01"]);
+  seedMissing(deps, "Complete", [1, 2], ["2022-01-01", "2022-01-08"]);
+  const ignored = seedMissing(deps, "Abandoned", [1], ["2022-01-01", "2022-04-01"]);
+  deps.repo.setShowMissingIgnored(ignored, true);
+  const r = await request(app, "/admin/api/missing", undefined, LOCAL);
+  expect(r.status).toBe(200);
+  expect(r.json).toEqual({
+    state: "idle",
+    checkedAt: null,
+    error: null,
+    shows: [
+      { id: b, title: "Frieren", category: "tv", count: 1, ranges: ["S02E04"], newestAirDate: "2022-03-01" },
+      { id: a, title: "Severance", category: "tv", count: 4, ranges: ["S02E05–E08"], newestAirDate: "2022-02-22" },
+    ],
+    ignored: [{ id: ignored, title: "Abandoned" }],
+  });
+});
+
+test("ignoring a show moves it under ignored and back", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const id = seedMissing(deps, "Severance", [1], ["2022-01-01", "2022-01-08"]);
+  const put = (body: unknown, path = `/admin/api/missing/shows/${id}`) => request(app, path, json("PUT", body), LOCAL);
+  expect((await put({ ignored: true })).json).toEqual({ ok: true });
+  let r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect([r.shows, r.ignored]).toEqual([[], [{ id, title: "Severance" }]]);
+  expect((await put({ ignored: false })).json).toEqual({ ok: true });
+  r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect([r.shows.map((s: any) => s.id), r.ignored]).toEqual([[id], []]);
+  expect((await put({ ignored: "yes" })).status).toBe(400);
+  expect((await put({})).status).toBe(400);
+  expect((await put({ ignored: true }, "/admin/api/missing/shows/999")).status).toBe(404);
+});
+
+test("check now starts a forced check without waiting for it", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const id = seedMissing(deps, "Severance", [1], ["2022-01-01", "2022-01-08"]);
+  deps.fakeTmdb.tvDetailsById[1000 + id] = {
+    id: 1000 + id, name: "Severance", first_air_date: "2022-01-01", overview: "", poster_path: null, backdrop_path: null,
+    vote_average: 7, genres: [], status: "Returning Series", seasons: [{ season_number: 2, name: "S2", episode_count: 2, poster_path: null }],
+  };
+  deps.fakeTmdb.seasonsByIdAndNumber[`${1000 + id}:2`] = {
+    season_number: 2, name: "S2", poster_path: null,
+    episodes: [1, 2].map((n) => ({ id: n, episode_number: n, name: `E${n}`, overview: "", still_path: null, air_date: "2022-01-01", runtime: null })),
+  };
+  // TMDB answers only when the test lets it, so the run is still going when the report is read
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const answer = deps.fakeTmdb.tvDetails.bind(deps.fakeTmdb);
+  deps.fakeTmdb.tvDetails = async (tmdbId: number) => (await gate, answer(tmdbId));
+  const before = deps.fakeTmdb.calls.tvDetails;
+  const r = await request(app, "/admin/api/missing/check", { method: "POST" }, LOCAL);
+  expect([r.status, r.json]).toEqual([202, { started: true }]);
+  expect((await request(app, "/admin/api/missing", undefined, LOCAL)).json.state).toBe("checking");
+  release();
+  await deps.missing.check();
+  expect(deps.fakeTmdb.calls.tvDetails).toBeGreaterThan(before);
+  const after = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect(after.state).toBe("idle");
+  expect(after.checkedAt).toBe(deps.now());
+});
+
+test("a failed check shows its error and keeps the list from before", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  seedMissing(deps, "Severance", [1], ["2022-01-01", "2022-01-08"]);
+  const before = (await request(app, "/admin/api/missing", undefined, LOCAL)).json.shows;
+  expect(before).toHaveLength(1);
+  deps.fakeTmdb.tvDetails = async () => {
+    throw new Error("TMDB 503: unavailable");
+  };
+  await request(app, "/admin/api/missing/check", { method: "POST" }, LOCAL);
+  await deps.missing.check();
+  const r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect(r.error).toBe("TMDB 503: unavailable");
+  expect(r.shows).toEqual(before);
+});
+
+test("the missing routes are for the local computer only", async () => {
+  const app = buildApp(makeDeps());
+  const remote = { remoteAddr: "192.168.1.20" };
+  expect((await request(app, "/admin/api/missing", undefined, remote)).status).toBe(403);
+  expect((await request(app, "/admin/api/missing/check", { method: "POST" }, remote)).status).toBe(403);
+  expect((await request(app, "/admin/api/missing/shows/1", json("PUT", { ignored: true }), remote)).status).toBe(403);
+});

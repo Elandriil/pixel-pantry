@@ -235,3 +235,9 @@ dialog.dialog::backdrop { background: rgba(5, 6, 8, 0.7); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Missing episodes ---------- */
+.missing-show .ranges { font-family: var(--mono); font-weight: 600; }
+.ignored-shows summary { cursor: pointer; color: var(--muted); }
+.ignored-shows[open] summary { margin-bottom: 10px; }
+.ignored-shows .with-action { justify-content: space-between; }

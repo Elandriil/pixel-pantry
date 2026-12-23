@@ -260,3 +260,15 @@ test("newAddress is where the page will be after a port change, or null when the
   expect(L.newAddress(healthy({ port: 8765 }), "localhost", 8765)).toBeNull();
   expect(L.newAddress(null, "localhost", 8765)).toBeNull();
 });
+
+test("the missing episodes wording", () => {
+  expect(L.missingCountLabel(1)).toBe("1 episode");
+  expect(L.missingCountLabel(4)).toBe("4 episodes");
+  expect(L.shortDate("2026-12-12")).toBe("12 Dec 2026");
+  expect(L.shortDate("2026-01-05")).toBe("5 Jan 2026");
+  expect(L.shortDate("soon")).toBe("soon");
+  expect(L.shortDate("2026-13-40")).toBe("2026-13-40");
+  expect(L.missingAiredLabel({ count: 1, newestAirDate: "2026-12-20" })).toBe("aired 20 Dec 2026");
+  expect(L.missingAiredLabel({ count: 4, newestAirDate: "2026-12-12" })).toBe("newest aired 12 Dec 2026");
+  expect(L.missingCopyText({ title: "Severance", ranges: ["S02E05–E08", "S03E01"] })).toBe("Severance S02E05-E08\nSeverance S03E01");
+});

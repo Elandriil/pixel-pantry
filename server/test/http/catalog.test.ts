@@ -241,3 +241,23 @@ test("unexpected errors become a logged 500 JSON response", async () => {
   expect(r.json).toEqual({ error: expect.any(String) });
   expect(deps.log.recent().some((l) => l.includes("ERROR"))).toBe(true);
 });
+
+function seedMissingShow(deps: ReturnType<typeof makeDeps>, title: string, have: number[], aired: string[]) {
+  const { showId } = seedShow(deps.repo, { title, category: "tv", seasons: [[], have] });
+  deps.repo.updateShowMeta(showId, { tmdb_id: 1000 + showId });
+  deps.repo.replaceTmdbEpisodes(showId, 2, aired.map((air_date, i) => ({ episode: i + 1, title: null, air_date })));
+  return showId;
+}
+
+test("show detail says how many episodes are missing, only when some are", async () => {
+  const { deps, app } = setup();
+  const days = Array.from({ length: 8 }, (_, i) => `2022-01-${String(i + 1).padStart(2, "0")}`);
+  const sev = seedMissingShow(deps, "Severance", [1, 2, 3, 4], days);
+  const full = seedMissingShow(deps, "Complete", [1, 2], days.slice(0, 2));
+  const gone = seedMissingShow(deps, "Abandoned", [1], days.slice(0, 3));
+  deps.repo.setShowMissingIgnored(gone, true);
+  const missing = async (id: number) => (await request(app, `/api/shows/${id}`)).json;
+  expect((await missing(sev)).missing).toEqual({ count: 4, ranges: ["S02E05–E08"] });
+  expect("missing" in (await missing(full))).toBe(false);
+  expect("missing" in (await missing(gone))).toBe(false);
+});

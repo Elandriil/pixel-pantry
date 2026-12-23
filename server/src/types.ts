@@ -16,7 +16,17 @@ export type Card = { kind: 'show'; show: ShowSummary; nextUp?: ItemSummary } | {
 export interface Row { key: 'continue' | 'recent' | 'all'; title: string; cards: Card[] }
 export interface CategoryPage { category: Category | 'home'; rows: Row[] }
 export interface SeasonDetail { number: number; name: string; poster: string | null; episodes: ItemSummary[] }
-export interface ShowDetail { show: ShowSummary; seasons: SeasonDetail[]; resume: ItemSummary | null; fileCount: number /* live files, for the delete confirmation */ }
+/** Episodes that have aired and are not on the disk: how many, and as ranges (`S02E05–E08`). */
+export interface MissingSummary { count: number; ranges: string[] }
+export interface ShowDetail { show: ShowSummary; seasons: SeasonDetail[]; resume: ItemSummary | null; fileCount: number /* live files, for the delete confirmation */; missing?: MissingSummary /* only when count > 0 */ }
+/** `GET /admin/api/missing`: the "Missing episodes" view. */
+export interface MissingReport {
+  state: 'idle' | 'checking';
+  checkedAt: number | null;
+  error: string | null;
+  shows: { id: number; title: string; category: Category; count: number; ranges: string[]; newestAirDate: string }[];
+  ignored: { id: number; title: string }[];
+}
 export interface ItemDetail { item: ItemSummary; streamUrl: string; fileName: string; fileSize: number; audio: Track[]; subtitles: SubtitleTrack[]; next: ItemSummary | null; prev: ItemSummary | null; subtitleChoice: string | null; audioChoice: string | null }
 export interface SubtitleTrack { id: string /* "embedded:3" | "sidecar:<encodeURIComponent(basename)>" */; label: string; lang: string | null; url: string | null /* null for embedded */; format: 'srt' | 'vtt' | 'ass' | 'embedded' }
 // response envelopes

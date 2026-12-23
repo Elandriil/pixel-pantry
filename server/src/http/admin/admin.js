@@ -53,9 +53,9 @@ async function api(path, opts = {}) {
  * `status` is the last answer of /admin/api/status (kept while the server cannot be reached, so views keep what
  * they show); `reachable` says whether the last poll got through. `unmatched` is the Needs a look list.
  */
-const state = { status: null, reachable: true, unmatched: null, view: null };
+const state = { status: null, reachable: true, unmatched: null, missing: null, view: null };
 
-const listeners = { status: new Set(), unmatched: new Set() };
+const listeners = { status: new Set(), unmatched: new Set(), missing: new Set() };
 function subscribe(kind, fn) {
   listeners[kind].add(fn);
   return () => listeners[kind].delete(fn);
@@ -73,6 +73,8 @@ function emit(kind) {
 const onStatus = (fn) => subscribe("status", fn);
 /** `fn` runs whenever the Needs a look list was fetched again. */
 const onUnmatched = (fn) => subscribe("unmatched", fn);
+/** `fn` runs whenever the Missing episodes report was fetched again. */
+const onMissing = (fn) => subscribe("missing", fn);
 
 const POLL_IDLE_MS = 15000;
 const POLL_FAST_MS = 3000;
@@ -107,7 +109,10 @@ async function pollStatus(run) {
   renderShell();
   if (next && !state.view) route();
   emit("status");
-  if (next && L.scanEnded(before, next)) refreshUnmatched();
+  if (next && L.scanEnded(before, next)) {
+    refreshUnmatched();
+    refreshMissing();
+  }
   const fast = !next || L.scanning(next) || fastPoll;
   statusTimer = setTimeout(refreshStatus, fast ? POLL_FAST_MS : POLL_IDLE_MS);
 }
@@ -120,6 +125,16 @@ async function refreshUnmatched() {
   }
   renderShell();
   emit("unmatched");
+}
+
+async function refreshMissing() {
+  try {
+    state.missing = await api("missing");
+  } catch {
+    return;
+  }
+  renderShell();
+  emit("missing");
 }
 
 /** The port the server listens on right now: the one this page came from (`status.port` is the configured one). */
@@ -233,6 +248,7 @@ const VIEWS = [
   { name: "home", label: "Home" },
   { name: "folders", label: "Library folders" },
   { name: "review", label: "Needs a look" },
+  { name: "missing", label: "Missing episodes" },
   { name: "services", label: "Posters & subtitles" },
   { name: "settings", label: "Settings" },
   { name: "help", label: "Help & logs" },
@@ -300,6 +316,12 @@ function renderShell() {
   review.textContent = String(count);
   review.setAttribute("aria-label", count + (count === 1 ? " title" : " titles"));
   review.hidden = count === 0;
+  const shows = state.missing ? state.missing.shows.length : 0;
+  const missing = navLinks.missing.extra;
+  missing.className = "count";
+  missing.textContent = String(shows);
+  missing.setAttribute("aria-label", shows + (shows === 1 ? " show" : " shows"));
+  missing.hidden = shows === 0;
 }
 
 function show(name) {
@@ -1457,6 +1479,105 @@ defineView("review", {
   },
 });
 
+// ---------- Missing episodes ----------
+
+defineView("missing", {
+  render(container) {
+    const when = el("span", { class: "muted" });
+    const check = button("Check now", async () => {
+      try {
+        await api("missing/check", { method: "POST" });
+      } catch (err) {
+        return void toastError("Couldn't start the check.", err);
+      }
+      await refreshMissing();
+    });
+    const error = el("div", { class: "notice bad", hidden: true, attrs: { role: "status" } }, [el("span")]);
+    const list = el("div", { class: "stack" });
+    const ignoredSummary = el("summary");
+    const ignoredList = el("ul", { class: "title-list" });
+    const ignored = el("details", { class: "panel ignored-shows", hidden: true }, [ignoredSummary, ignoredList]);
+    container.append(
+      pageHead(
+        "Missing episodes",
+        "What has aired and is not on this computer. Episodes you watched and deleted, and seasons from before you started, are left out.",
+      ),
+      el("div", { class: "actions" }, [when, check]),
+      error,
+      list,
+      ignored,
+    );
+
+    const setIgnored = async (id, value) => {
+      try {
+        await api("missing/shows/" + id, { method: "PUT", body: { ignored: value } });
+      } catch (err) {
+        return void toastError(value ? "Couldn't ignore that show." : "Couldn't bring that show back.", err);
+      }
+      await refreshMissing();
+    };
+
+    const showPanel = (show) =>
+      el("section", { class: "panel missing-show" }, [
+        el("div", { class: "panel-title" }, [
+          el("h2", { text: show.title }),
+          el("span", { class: "muted", text: L.missingCountLabel(show.count) }),
+        ]),
+        el("p", {}, [
+          el("b", { class: "ranges", text: show.ranges.join(", ") }),
+          el("span", { class: "muted", text: "  " + L.missingAiredLabel(show) }),
+        ]),
+        el("div", { class: "actions" }, [
+          button(
+            "Copy",
+            async () => {
+              try {
+                await navigator.clipboard.writeText(L.missingCopyText(show));
+                toast("Copied");
+              } catch (err) {
+                toastError("Couldn't copy.", err);
+              }
+            },
+            "secondary",
+          ),
+          button("Ignore", () => setIgnored(show.id, true), "secondary"),
+        ]),
+      ]);
+
+    let timer = null;
+    const update = () => {
+      const report = state.missing;
+      if (!report) return;
+      const checking = report.state === "checking";
+      when.textContent = report.checkedAt === null ? "Not checked since the server started." : "Last checked " + L.relativeTime(report.checkedAt, Date.now()) + ".";
+      check.textContent = checking ? "Checking…" : "Check now";
+      lock(check, checking);
+      error.hidden = !report.error;
+      if (report.error) {
+        error.firstChild.textContent = "Couldn't reach TMDB for the last check: " + report.error + ". The list below is from the check before.";
+      }
+      list.replaceChildren(...(report.shows.length ? report.shows.map(showPanel) : [el("p", { class: "muted", text: "Nothing is missing." })]));
+      ignored.hidden = report.ignored.length === 0;
+      ignoredSummary.textContent = "Ignored shows (" + report.ignored.length + ")";
+      ignoredList.replaceChildren(
+        ...report.ignored.map((s) =>
+          el("li", { class: "with-action" }, [el("span", { text: s.title }), button("Watch again", () => setIgnored(s.id, false), "secondary")]),
+        ),
+      );
+      // while a check runs the report is read again every few seconds, until it is idle
+      if (checking && timer === null) timer = setInterval(refreshMissing, 5000);
+      if (!checking && timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    update();
+    whileOpen(onMissing(update));
+    whileOpen(() => clearInterval(timer));
+    refreshMissing();
+  },
+});
+
 // ---------- Setup ----------
 
 const SETUP_STEPS = [
@@ -1630,5 +1751,6 @@ function start() {
   });
   refreshStatus();
   refreshUnmatched();
+  refreshMissing();
 }
 start();

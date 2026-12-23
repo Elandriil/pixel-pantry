@@ -212,6 +212,31 @@ const PantryLogic = (() => {
     return (m ? m[1] : t).trim();
   }
 
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  /** "2026-12-12" as "12 Dec 2026"; anything else comes back unchanged. */
+  function shortDate(value) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+    if (!m) return value;
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return value;
+    return day + " " + MONTHS[month - 1] + " " + m[1];
+  }
+
+  /** "1 episode" / "4 episodes". */
+  const missingCountLabel = (n) => n + (n === 1 ? " episode" : " episodes");
+
+  /** `show` is a row of the missing report. */
+  function missingAiredLabel(show) {
+    return (show.count === 1 ? "aired " : "newest aired ") + shortDate(show.newestAirDate);
+  }
+
+  /** What "Copy" puts on the clipboard: one line per range, with a plain hyphen, to paste into a search. */
+  function missingCopyText(show) {
+    return show.ranges.map((r) => show.title + " " + r.replace(/\u2013/g, "-")).join("\n");
+  }
+
   return {
     MASK,
     relativeTime,
@@ -236,5 +261,9 @@ const PantryLogic = (() => {
     pathCrumbs,
     folderName,
     cleanPath,
+    shortDate,
+    missingCountLabel,
+    missingAiredLabel,
+    missingCopyText,
   };
 })();

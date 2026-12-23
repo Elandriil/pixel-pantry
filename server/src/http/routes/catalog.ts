@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { Hono } from "hono";
 import { basename } from "node:path";
 import { libraryFilePath } from "../../config";
+import { episodeRanges, localDate, missingEpisodes } from "../../library/missing";
 import type { Track } from "../../library/probe";
 import type { FileRow, ItemRow, ShowRow } from "../../library/repo";
 import { imageUrl } from "../../metadata/images";
@@ -197,7 +198,10 @@ function showDetail(deps: Deps, show: ShowRow): ShowDetail {
        WHERE i.show_id = ? AND f.deleted_at IS NULL AND i.deleted_at IS NULL`,
     )
     .get(show.id) as { fileCount: number };
-  return { show: toShowSummary(deps.db, show), seasons, resume, fileCount };
+  const out: ShowDetail = { show: toShowSummary(deps.db, show), seasons, resume, fileCount };
+  const missing = missingEpisodes(deps.db, show.id, localDate(deps.now()));
+  if (missing.length > 0) out.missing = { count: missing.length, ranges: episodeRanges(missing) };
+  return out;
 }
 
 /** Subtitle tracks embedded in a probed file, in stream order. */
