@@ -14,7 +14,9 @@ export interface ItemSummary { id: number; type: 'episode' | 'movie'; category: 
 export interface ShowSummary { id: number; category: Category; title: string; year: number | null; overview: string | null; poster: string | null; backdrop: string | null; rating: number | null; genres: string[]; episodeCount: number; unwatchedCount: number; matched: boolean; addedAt: number }
 export type Card = { kind: 'show'; show: ShowSummary; nextUp?: ItemSummary } | { kind: 'item'; item: ItemSummary; reason?: 'resume' | 'next' }
 export interface Row { key: 'continue' | 'recent' | 'all'; title: string; cards: Card[] }
-export interface CategoryPage { category: Category | 'home'; rows: Row[] }
+export interface GenreCount { name: string; count: number }
+/** `genres` and `random` only come with a category page; `random` says the answer has a film to pick. */
+export interface CategoryPage { category: Category | 'home'; rows: Row[]; genres?: GenreCount[]; random?: boolean }
 export interface SeasonDetail { number: number; name: string; poster: string | null; episodes: ItemSummary[] }
 /** Episodes that have aired and are not on the disk: how many, and as ranges (`S02E05–E08`). */
 export interface MissingSummary { count: number; ranges: string[] }

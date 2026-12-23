@@ -26,6 +26,8 @@ export interface Deps {
   presence: TvPresence;
   trash: (paths: string[]) => Promise<void>;
   now: () => number;
+  /** A number in [0, 1) for the random film; `Math.random` when absent. */
+  random?: () => number;
   quit: () => void;
   /** The TV app this build carries, if any. */
   tvApp?: TvApp | null;

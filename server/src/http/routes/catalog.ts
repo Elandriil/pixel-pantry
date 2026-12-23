@@ -11,7 +11,7 @@ import { continueWatching, getPlayback } from "../../playback/progress";
 import { parsePick, subtitleChoiceFor } from "../../playback/subtitle";
 import { listSidecars, type SidecarTrack } from "../../subtitles/sidecar";
 import type {
-  Card, Category, CategoryPage, InfoResponse, ItemDetail, ItemSummary, Row, SearchResponse, SeasonDetail, ShowDetail,
+  Card, Category, CategoryPage, GenreCount, InfoResponse, ItemDetail, ItemSummary, Row, SearchResponse, SeasonDetail, ShowDetail,
   ShowSummary, SubtitleTrack,
 } from "../../types";
 import type { Deps } from "../deps";
@@ -138,16 +138,16 @@ function continueRow(deps: Deps, category: Category | null): Row {
 }
 
 /** Show cards for the category's shows plus item cards for its movies. */
-function libraryCards(deps: Deps, categories: readonly Category[]): { card: Card; title: string; addedAt: number }[] {
-  const out: { card: Card; title: string; addedAt: number }[] = [];
+function libraryCards(deps: Deps, categories: readonly Category[]): { card: Card; title: string; addedAt: number; genres: string[] }[] {
+  const out: { card: Card; title: string; addedAt: number; genres: string[] }[] = [];
   for (const category of categories) {
     for (const row of deps.repo.listShows(category)) {
       const show = toShowSummary(deps.db, row);
-      out.push({ card: { kind: "show", show }, title: show.title, addedAt: show.addedAt });
+      out.push({ card: { kind: "show", show }, title: show.title, addedAt: show.addedAt, genres: show.genres });
     }
     for (const row of deps.repo.listMovies(category)) {
       const item = toItemSummary(deps, row, null);
-      out.push({ card: { kind: "item", item }, title: item.title, addedAt: item.addedAt });
+      out.push({ card: { kind: "item", item }, title: item.title, addedAt: item.addedAt, genres: parseJson<string[]>(row.genres, []) });
     }
   }
   return out;
@@ -161,9 +161,22 @@ function recentRow(entries: ReturnType<typeof libraryCards>): Row {
   return { key: "recent", title: "Recently added", cards };
 }
 
-function allRow(entries: ReturnType<typeof libraryCards>): Row {
+function allRow(entries: ReturnType<typeof libraryCards>, title = "All"): Row {
   const cards = [...entries].sort((a, b) => byTitle(a.title, b.title)).map((e) => e.card);
-  return { key: "all", title: "All", cards };
+  return { key: "all", title, cards };
+}
+
+/** Every genre of the entries with its number of titles, most titles first, then by name. */
+function genreCounts(entries: ReturnType<typeof libraryCards>): GenreCount[] {
+  const counts = new Map<string, number>();
+  for (const e of entries) for (const g of new Set(e.genres)) counts.set(g, (counts.get(g) ?? 0) + 1);
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || byTitle(a.name, b.name));
+}
+
+/** A film nobody has started: no playback row, or not watched and at position 0. */
+function unstarted(deps: Deps, itemId: number): boolean {
+  const p = getPlayback(deps.db, itemId);
+  return !p || (p.watched === 0 && p.position === 0);
 }
 
 function showDetail(deps: Deps, show: ShowRow): ShowDetail {
@@ -295,8 +308,27 @@ export function catalogRoutes(deps: Deps): Hono {
     const category = c.req.param("category") as Category;
     if (!CATEGORIES.includes(category)) throw new HttpError(404, "Unknown category");
     const entries = libraryCards(deps, [category]);
-    const page: CategoryPage = { category, rows: [continueRow(deps, category), recentRow(entries), allRow(entries)] };
+    const genre = c.req.query("genre");
+    const shown = genre === undefined ? entries : entries.filter((e) => e.genres.includes(genre));
+    const rows =
+      genre === undefined ? [continueRow(deps, category), recentRow(entries), allRow(entries)] : [allRow(shown, genre)];
+    const page: CategoryPage = { category, rows, genres: genreCounts(entries) };
+    if (category === "movies" && shown.some((e) => e.card.kind === "item")) page.random = true;
     return c.json(page);
+  });
+
+  /** A random live film of the movies category, preferring unstarted ones and avoiding `not`. */
+  r.get("/movies/random", (c) => {
+    const genre = c.req.query("genre");
+    const not = c.req.query("not");
+    let pool = deps.repo.listMovies("movies");
+    if (genre !== undefined) pool = pool.filter((m) => parseJson<string[]>(m.genres, []).includes(genre));
+    if (pool.length === 0) throw new HttpError(404, "No movies");
+    const fresh = pool.filter((m) => unstarted(deps, m.id));
+    if (fresh.length > 0) pool = fresh;
+    if (not !== undefined && pool.some((m) => String(m.id) !== not)) pool = pool.filter((m) => String(m.id) !== not);
+    const pick = pool[Math.min(pool.length - 1, Math.floor((deps.random ?? Math.random)() * pool.length))]!;
+    return c.json(toItemSummary(deps, pick, null));
   });
 
   r.get("/shows/:id", (c) => c.json(showDetail(deps, liveShow(deps, parseId(c.req.param("id"))))));

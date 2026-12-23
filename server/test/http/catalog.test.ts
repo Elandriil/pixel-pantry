@@ -261,3 +261,126 @@ test("show detail says how many episodes are missing, only when some are", async
   expect("missing" in (await missing(full))).toBe(false);
   expect("missing" in (await missing(gone))).toBe(false);
 });
+
+function setGenres(deps: ReturnType<typeof makeDeps>, table: "shows" | "items", id: number, genres: string[]) {
+  deps.db.run(`UPDATE ${table} SET genres = ? WHERE id = ?`, [JSON.stringify(genres), id]);
+}
+
+function genreSetup() {
+  const { deps, app } = setup();
+  const lost = seedShow(deps.repo, { title: "Lost", category: "tv", seasons: [[1]] });
+  const dark = seedShow(deps.repo, { title: "Dark", category: "tv", seasons: [[1]] });
+  const heat = seedMovie(deps.repo, "Heat");
+  setGenres(deps, "shows", lost.showId, ["Drama", "Sci-Fi & Fantasy"]);
+  setGenres(deps, "shows", dark.showId, ["Drama"]);
+  setGenres(deps, "items", heat, ["Action"]);
+  return { deps, app, lost, dark, heat };
+}
+
+test("a category page lists its genres, most titles first, then by name", async () => {
+  const { deps, app, heat } = genreSetup();
+  const m2 = seedMovie(deps.repo, "Ronin");
+  setGenres(deps, "items", m2, ["Action", "Thriller"]);
+  const tv = await request(app, "/api/categories/tv");
+  expect(tv.json.genres).toEqual([
+    { name: "Drama", count: 2 },
+    { name: "Sci-Fi & Fantasy", count: 1 },
+  ]);
+  const movies = await request(app, "/api/categories/movies");
+  expect(movies.json.genres).toEqual([
+    { name: "Action", count: 2 },
+    { name: "Thriller", count: 1 },
+  ]);
+  expect(heat).toBeGreaterThan(0);
+});
+
+test("?genre= narrows the page to one all row and leaves genres unchanged", async () => {
+  const { app, lost } = genreSetup();
+  const r = await request(app, "/api/categories/tv?genre=Sci-Fi%20%26%20Fantasy");
+  expect(r.json.rows).toHaveLength(1);
+  expect(r.json.rows[0]).toMatchObject({ key: "all", title: "Sci-Fi & Fantasy" });
+  expect(r.json.rows[0].cards.map((c: any) => c.show.id)).toEqual([lost.showId]);
+  expect(r.json.genres).toEqual([
+    { name: "Drama", count: 2 },
+    { name: "Sci-Fi & Fantasy", count: 1 },
+  ]);
+});
+
+test("an unknown genre gives an empty row, not an error", async () => {
+  const { app } = genreSetup();
+  const r = await request(app, "/api/categories/tv?genre=Nope");
+  expect(r.status).toBe(200);
+  expect(r.json.rows).toEqual([{ key: "all", title: "Nope", cards: [] }]);
+});
+
+test("home carries no genres and no random; a page without genre keeps its three rows", async () => {
+  const { app } = genreSetup();
+  const home = await request(app, "/api/home");
+  expect(home.json.genres).toBeUndefined();
+  expect(home.json.random).toBeUndefined();
+  const tv = await request(app, "/api/categories/tv");
+  expect(tv.json.rows.map((r: any) => r.key)).toEqual(["continue", "recent", "all"]);
+});
+
+test("random is true for movies with a film, absent for tv and for empty movies, and follows the genre", async () => {
+  const { app } = genreSetup();
+  expect((await request(app, "/api/categories/movies")).json.random).toBe(true);
+  expect((await request(app, "/api/categories/tv")).json.random).toBeUndefined();
+  expect((await request(app, "/api/categories/movies?genre=Action")).json.random).toBe(true);
+  expect((await request(app, "/api/categories/movies?genre=Nope")).json.random).toBeUndefined();
+  const empty = setup();
+  expect((await request(empty.app, "/api/categories/movies")).json.random).toBeUndefined();
+});
+
+test("the random film prefers unstarted films, whatever the random number", async () => {
+  for (const n of [0, 0.99]) {
+    const { deps, app } = setup();
+    deps.random = () => n;
+    const seen = seedMovie(deps.repo, "Seen");
+    const started = seedMovie(deps.repo, "Started");
+    const fresh = seedMovie(deps.repo, "Fresh");
+    play(deps, seen, 950, NOW);
+    play(deps, started, 300, NOW);
+    const r = await request(app, "/api/movies/random");
+    expect(r.status).toBe(200);
+    expect(r.json.id).toBe(fresh);
+  }
+});
+
+test("the random film falls back to all films when every one has progress", async () => {
+  const { deps, app } = setup();
+  deps.random = () => 0;
+  const a = seedMovie(deps.repo, "Alpha");
+  play(deps, a, 950, NOW);
+  expect((await request(app, "/api/movies/random")).json.id).toBe(a);
+});
+
+test("the random film honours genre and never returns not when another exists", async () => {
+  const { deps, app, heat } = genreSetup();
+  const ronin = seedMovie(deps.repo, "Ronin");
+  setGenres(deps, "items", ronin, ["Action"]);
+  const other = seedMovie(deps.repo, "Amelie");
+  setGenres(deps, "items", other, ["Comedy"]);
+  for (const n of [0, 0.5, 0.99]) {
+    deps.random = () => n;
+    const g = await request(app, "/api/movies/random?genre=Action");
+    expect([heat, ronin]).toContain(g.json.id);
+    const nt = await request(app, `/api/movies/random?genre=Action&not=${heat}`);
+    expect(nt.json.id).toBe(ronin);
+  }
+});
+
+test("the random film returns the only film even when it is not, and 404 with none", async () => {
+  const { deps, app } = setup();
+  expect((await request(app, "/api/movies/random")).status).toBe(404);
+  expect((await request(app, "/api/movies/random")).json).toEqual({ error: "No movies" });
+  const only = seedMovie(deps.repo, "Only");
+  expect((await request(app, `/api/movies/random?not=${only}`)).json.id).toBe(only);
+  expect((await request(app, "/api/movies/random?genre=Nope")).status).toBe(404);
+});
+
+test("the random film needs the token", async () => {
+  const { app } = setup();
+  const r = await request(app, "/api/movies/random", { headers: { Authorization: "Bearer wrong" } });
+  expect(r.status).toBe(401);
+});
