@@ -763,7 +763,7 @@ defineView("help", {
       if (failed && scanError.textContent !== failed.text) scanError.replaceChildren(el("span", { text: failed.text }));
       addresses.replaceChildren(
         ...(now.lanAddresses.length
-          ? now.lanAddresses.map((ip) => el("li", { text: "http://" + ip + ":" + pagePort() }))
+          ? now.lanAddresses.map((ip) => el("li", { text: ip + ":" + pagePort() }))
           : [el("li", { class: "muted", text: "No network address found." })]),
       );
       version.textContent = "Pixel Pantry server, version " + now.version;
