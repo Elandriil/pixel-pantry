@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { FolderError, listFolders } from "../../fs/folders";
 import { lanAddresses } from "../../net";
 import { isCategory, libraryConflict, newLibraryId, newPairing, type Config, type Library } from "../../config";
-import { episodeRanges, localDate, missingEpisodes } from "../../library/missing";
+import { countsForMissing, episodeRanges, localDate, missingEpisodes, missingShows } from "../../library/missing";
 import { LOW_CONFIDENCE } from "../../library/scanner";
 import pageCss from "../admin/admin.css" with { type: "text" };
 import pageJs from "../admin/admin.js" with { type: "text" };
@@ -270,16 +270,16 @@ export function adminRoutes(deps: Deps): Hono<Env> {
   /** The "Missing episodes" view. Reads the stored episode lists only; the checker is what asks TMDB. */
   r.get("/admin/api/missing", (c) => {
     const today = localDate(deps.now());
-    const live = [...repo.listShows("tv"), ...repo.listShows("anime")];
+    const counted = missingShows(deps.db);
     const shows: MissingReport["shows"] = [];
-    for (const s of live) {
+    for (const s of counted) {
       const eps = missingEpisodes(deps.db, s.id, today);
       if (eps.length === 0) continue;
       const newestAirDate = eps.reduce((newest, e) => (e.airDate > newest ? e.airDate : newest), "");
       shows.push({ id: s.id, title: s.title, category: s.category as Category, count: eps.length, ranges: episodeRanges(eps), newestAirDate });
     }
     shows.sort((a, b) => b.newestAirDate.localeCompare(a.newestAirDate) || a.title.localeCompare(b.title));
-    const ignored = live
+    const ignored = counted
       .filter((s) => s.missing_ignored === 1)
       .map((s) => ({ id: s.id, title: s.title }))
       .sort((a, b) => a.title.localeCompare(b.title));
@@ -298,8 +298,7 @@ export function adminRoutes(deps: Deps): Hono<Env> {
     const id = Number(c.req.param("id"));
     const { ignored } = await jsonBody(c);
     if (typeof ignored !== "boolean") throw new HttpError(400, "ignored must be a boolean");
-    const show = Number.isSafeInteger(id) && id > 0 ? repo.getShow(id) : null;
-    if (!show || show.deleted_at !== null) throw new HttpError(404, "Show not found");
+    if (!Number.isSafeInteger(id) || id <= 0 || !countsForMissing(deps.db, id)) throw new HttpError(404, "Show not found");
     repo.setShowMissingIgnored(id, ignored);
     return c.json({ ok: true });
   });

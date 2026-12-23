@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { openDb } from "../src/db/db";
 import { buildApp } from "../src/http/app";
@@ -157,13 +158,23 @@ test("a newly added older season is fetched without waiting", async () => {
   expect(stored(repo, id, 1)).toHaveLength(1);
 });
 
-test("ignored, unmatched, hidden and movie-only entries are skipped", async () => {
-  const { repo, tmdb, checker, addShow } = setup();
+/** Deletes every file of the show and hides what is left empty, as "Delete from PC" and every scan do. */
+function deleteAllFiles(db: Database, repo: Repo, showId: number): void {
+  db.run("UPDATE files SET deleted_at = ? WHERE item_id IN (SELECT id FROM items WHERE show_id = ?)", [T0, showId]);
+  repo.hideEmpty(T0);
+}
+
+const watch = (db: Database, showId: number) =>
+  db.run("INSERT INTO playback(item_id, watched) SELECT id, 1 FROM items WHERE show_id = ?", [showId]);
+
+test("ignored, unmatched, deleted-unwatched and movie-only entries are skipped", async () => {
+  const { db, repo, tmdb, checker, addShow } = setup();
   const ignored = addShow("Ignored", 1, [[1]]);
   repo.setShowMissingIgnored(ignored, true);
   seedShow(repo, { title: "Unmatched", category: "tv", seasons: [[1]] });
-  const hidden = addShow("Hidden", 2, [[1]]);
-  repo.setShowDeleted(hidden, T0);
+  const dropped = addShow("Dropped", 2, [[1]]);
+  deleteAllFiles(db, repo, dropped);
+  expect(repo.getShow(dropped)!.deleted_at).toBe(T0);
   seedMovie(repo, "Film");
   const noFiles = repo.insertShow({ category: "tv", parsed_key: "tv:nofiles", parsed_title: "N", title: "N" }, T0);
   repo.updateShowMeta(noFiles, { tmdb_id: 3 });
@@ -172,6 +183,37 @@ test("ignored, unmatched, hidden and movie-only entries are skipped", async () =
   await checker.check();
   expect(tmdb.calls.tvDetails).toBe(0);
   expect(tmdb.calls.tvSeason).toBe(0);
+});
+
+test("a show whose watched episodes were all deleted is still checked", async () => {
+  const { db, repo, tmdb, checker, addShow } = setup();
+  const id = addShow("A", 10, [[1, 2]]);
+  watch(db, id);
+  deleteAllFiles(db, repo, id);
+  expect(repo.getShow(id)!.deleted_at).toBe(T0);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [3]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST, PAST, PAST]);
+  await checker.check();
+  expect(tmdb.calls.tvDetails).toBe(1);
+  expect(stored(repo, id, 1)).toHaveLength(3);
+  expect(repo.getShow(id)!.missing_checked_at).toBe(T0);
+});
+
+test("a merged duplicate is not checked; the show it was merged into is checked once", async () => {
+  const { db, repo, tmdb, checker, addShow } = setup();
+  const id = addShow("A", 10, [[1]]);
+  const alias = addShow("A 2024", 10, [[1]]);
+  repo.mergeShowInto(alias, id, T0);
+  watch(db, id);
+  watch(db, alias);
+  deleteAllFiles(db, repo, id);
+  expect(repo.getShow(alias)!.deleted_at).toBe(T0);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [1]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST]);
+  await checker.check();
+  expect(tmdb.calls.tvDetails).toBe(1);
+  expect(repo.getShow(alias)!.missing_checked_at).toBeNull();
+  expect(repo.getShow(id)!.missing_checked_at).toBe(T0);
 });
 
 test("TMDB 404 for one show does not stop the run", async () => {

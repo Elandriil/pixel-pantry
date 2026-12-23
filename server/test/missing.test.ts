@@ -137,7 +137,7 @@ test("specials are never missing", () => {
   expect(ids(db, showId)).not.toContain("S0E1");
 });
 
-test("an ignored, an unmatched and a hidden show have nothing missing", () => {
+test("an ignored and an unmatched show have nothing missing", () => {
   const { db, repo, showId } = setup();
   episode(db, repo, showId, 2, 1);
   expect(ids(db, showId)).toHaveLength(7);
@@ -145,11 +145,48 @@ test("an ignored, an unmatched and a hidden show have nothing missing", () => {
   expect(ids(db, showId)).toEqual([]);
   repo.setShowMissingIgnored(showId, false);
   expect(ids(db, showId)).toHaveLength(7);
-  repo.setShowDeleted(showId, NOW);
-  expect(ids(db, showId)).toEqual([]);
-  repo.setShowDeleted(showId, null);
   db.run("UPDATE shows SET tmdb_id = NULL WHERE id = ?", [showId]);
   expect(ids(db, showId)).toEqual([]);
+});
+
+/** Deletes every file of the show and hides what is left empty, as "Delete from PC" and every scan do. */
+function deleteAllFiles(db: Database, repo: Repo): void {
+  db.run("UPDATE files SET deleted_at = ? WHERE deleted_at IS NULL", [NOW]);
+  repo.hideEmpty(NOW);
+}
+
+test("a show whose watched episodes were all deleted still lists what aired since", () => {
+  const { db, repo, showId } = setup();
+  for (const e of [1, 2, 3, 4, 5]) episode(db, repo, showId, 2, e, { watched: true });
+  deleteAllFiles(db, repo);
+  expect(repo.getShow(showId)!.deleted_at).toBe(NOW);
+  expect(ids(db, showId)).toEqual(["S2E6", "S2E7", "S2E8"]);
+  repo.setShowMissingIgnored(showId, true);
+  expect(ids(db, showId)).toEqual([]);
+});
+
+test("a show deleted without anything watched has nothing missing", () => {
+  const { db, repo, showId } = setup();
+  for (const e of [1, 2, 3]) episode(db, repo, showId, 2, e, { watched: false });
+  deleteAllFiles(db, repo);
+  expect(repo.getShow(showId)!.deleted_at).toBe(NOW);
+  expect(ids(db, showId)).toEqual([]);
+});
+
+test("a merged duplicate of a show has nothing missing; the show it was merged into keeps its list", () => {
+  const { db, repo, showId } = setup();
+  episode(db, repo, showId, 2, 1, { watched: true });
+  const alias = repo.insertShow({ category: "tv", parsed_key: "tv:x 2024", parsed_title: "X", title: "X" }, NOW);
+  repo.updateShowMeta(alias, { tmdb_id: 42 });
+  repo.replaceTmdbEpisodes(alias, 2, SEASON_2);
+  episode(db, repo, alias, 2, 2, { watched: true });
+  repo.mergeShowInto(alias, showId, NOW);
+  // the alias keeps a watched item of its own when the show already had that episode
+  episode(db, repo, alias, 2, 1, { file: false, deleted: true, watched: true });
+  deleteAllFiles(db, repo);
+  expect(repo.getShow(alias)!.deleted_at).not.toBeNull();
+  expect(ids(db, alias)).toEqual([]);
+  expect(ids(db, showId)).toEqual(["S2E3", "S2E4", "S2E5", "S2E6", "S2E7", "S2E8"]);
 });
 
 test("a file TMDB's list does not have switches the show off", () => {

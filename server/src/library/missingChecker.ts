@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Logger } from "../log";
 import type { TmdbClient } from "../metadata/tmdb";
-import { localDate, startingPoint } from "./missing";
+import { localDate, missingShows, startingPoint } from "./missing";
 import type { Repo, ShowRow } from "./repo";
 import { applyTvDetails } from "./scanner";
 
@@ -59,13 +59,10 @@ export class MissingChecker {
   }
 
   private async run(force: boolean): Promise<MissingStatus> {
-    const { repo, log } = this.deps;
+    const { log } = this.deps;
     try {
-      const shows = [...repo.listShows("tv"), ...repo.listShows("anime")].filter(
-        (s) => s.tmdb_id !== null && !s.missing_ignored,
-      );
-      for (const show of shows) {
-        if (startingPoint(this.deps.db, show.id)) await this.checkShow(show, force);
+      for (const show of missingShows(this.deps.db)) {
+        if (!show.missing_ignored && startingPoint(this.deps.db, show.id)) await this.checkShow(show, force);
       }
       this.st.checkedAt = this.now();
       this.st.lastError = null;

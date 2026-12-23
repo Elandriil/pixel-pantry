@@ -664,6 +664,93 @@ test("a failed check shows its error and keeps the list from before", async () =
   expect(r.shows).toEqual(before);
 });
 
+/** Marks every episode of the show watched and deletes the show from the PC through the route. */
+async function watchAndDelete(deps: ReturnType<typeof makeDeps>, app: ReturnType<typeof buildApp>, showId: number) {
+  deps.db.run("INSERT OR IGNORE INTO playback(item_id, watched) SELECT id, 1 FROM items WHERE show_id = ?", [showId]);
+  deps.scanner.scan = () => idleStatus(deps.scanner);
+  expect((await request(app, `/api/shows/${showId}`, { method: "DELETE" })).status).toBe(200);
+  expect(deps.repo.getShow(showId)!.deleted_at).not.toBeNull();
+}
+
+const SEASON_2_AIRED = ["2022-01-01", "2022-01-08", "2022-01-15", "2022-01-22", "2022-01-29", "2022-02-05"];
+
+test("a show whose watched episodes were all deleted is listed with what aired since, and is checked", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const id = seedMissing(deps, "Severance", [1, 2, 3, 4, 5], SEASON_2_AIRED);
+  await watchAndDelete(deps, app, id);
+  const r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect(r.shows).toEqual([
+    { id, title: "Severance", category: "tv", count: 1, ranges: ["S02E06"], newestAirDate: "2022-02-05" },
+  ]);
+  deps.fakeTmdb.tvDetailsById[1000 + id] = {
+    id: 1000 + id, name: "Severance", first_air_date: "2022-01-01", overview: "", poster_path: null, backdrop_path: null,
+    vote_average: 7, genres: [], status: "Returning Series", seasons: [{ season_number: 2, name: "S2", episode_count: 7, poster_path: null }],
+  };
+  deps.fakeTmdb.seasonsByIdAndNumber[`${1000 + id}:2`] = {
+    season_number: 2, name: "S2", poster_path: null,
+    episodes: [...SEASON_2_AIRED, "2022-02-12"].map((air_date, i) => ({
+      id: i, episode_number: i + 1, name: `E${i + 1}`, overview: "", still_path: null, air_date, runtime: null,
+    })),
+  };
+  await deps.missing.check({ force: true });
+  expect(deps.fakeTmdb.calls.tvDetails).toBe(1);
+  const after = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect(after.shows.map((s: any) => [s.title, s.ranges])).toEqual([["Severance", ["S02E06–E07"]]]);
+});
+
+test("a show deleted without anything watched is not listed", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const id = seedMissing(deps, "Dropped", [1, 2], SEASON_2_AIRED);
+  deps.scanner.scan = () => idleStatus(deps.scanner);
+  expect((await request(app, `/api/shows/${id}`, { method: "DELETE" })).status).toBe(200);
+  expect(deps.repo.getShow(id)!.deleted_at).not.toBeNull();
+  let r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect([r.shows, r.ignored]).toEqual([[], []]);
+  // nor under "Ignored shows"
+  deps.repo.setShowMissingIgnored(id, true);
+  r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect(r.ignored).toEqual([]);
+  expect((await request(app, `/admin/api/missing/shows/${id}`, json("PUT", { ignored: true }), LOCAL)).status).toBe(404);
+});
+
+test("a merged duplicate is not listed; the show it was merged into is listed once", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const id = seedMissing(deps, "Severance", [1, 2], SEASON_2_AIRED);
+  const { showId: alias } = seedShow(deps.repo, { title: "Severance 2022", category: "tv", seasons: [[], [1, 2]] });
+  deps.repo.updateShowMeta(alias, { tmdb_id: 1000 + id });
+  deps.repo.replaceTmdbEpisodes(alias, 2, SEASON_2_AIRED.map((air_date, i) => ({ episode: i + 1, title: null, air_date })));
+  // both watched before the merge, so the duplicate keeps watched items of its own
+  for (const show of [id, alias]) {
+    deps.db.run("INSERT INTO playback(item_id, watched) SELECT id, 1 FROM items WHERE show_id = ?", [show]);
+  }
+  deps.repo.mergeShowInto(alias, id, deps.now());
+  await watchAndDelete(deps, app, id);
+  const r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect(r.shows.map((s: any) => [s.id, s.ranges])).toEqual([[id, ["S02E03–E06"]]]);
+  deps.repo.setShowMissingIgnored(id, true);
+  deps.repo.setShowMissingIgnored(alias, true);
+  const ignored = (await request(app, "/admin/api/missing", undefined, LOCAL)).json.ignored;
+  expect(ignored).toEqual([{ id, title: "Severance" }]);
+  expect((await request(app, `/admin/api/missing/shows/${alias}`, json("PUT", { ignored: false }), LOCAL)).status).toBe(404);
+});
+
+test("Ignore and Watch again work on a show whose watched episodes were all deleted", async () => {
+  const deps = makeDeps();
+  const app = buildApp(deps);
+  const id = seedMissing(deps, "Severance", [1, 2], SEASON_2_AIRED);
+  await watchAndDelete(deps, app, id);
+  const put = (ignored: boolean) => request(app, `/admin/api/missing/shows/${id}`, json("PUT", { ignored }), LOCAL);
+  expect((await put(true)).json).toEqual({ ok: true });
+  let r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect([r.shows, r.ignored]).toEqual([[], [{ id, title: "Severance" }]]);
+  expect((await put(false)).json).toEqual({ ok: true });
+  r = (await request(app, "/admin/api/missing", undefined, LOCAL)).json;
+  expect([r.shows.map((s: any) => s.id), r.ignored]).toEqual([[id], []]);
+});
+
 test("the missing routes are for the local computer only", async () => {
   const app = buildApp(makeDeps());
   const remote = { remoteAddr: "192.168.1.20" };
