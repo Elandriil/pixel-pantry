@@ -4,7 +4,7 @@ import { buildApp } from "../../src/http/app";
 import type { Scanner } from "../../src/library/scanner";
 import { join } from "node:path";
 import { makeDeps, request, seedMovie, seedShow } from "./helpers";
-import { tmpDir } from "../helpers";
+import { tmpDir, touch } from "../helpers";
 
 const LOCAL = { remoteAddr: "127.0.0.1" };
 const MASK = "••••";
@@ -670,4 +670,29 @@ test("the missing routes are for the local computer only", async () => {
   expect((await request(app, "/admin/api/missing", undefined, remote)).status).toBe(403);
   expect((await request(app, "/admin/api/missing/check", { method: "POST" }, remote)).status).toBe(403);
   expect((await request(app, "/admin/api/missing/shows/1", json("PUT", { ignored: true }), remote)).status).toBe(403);
+});
+
+test("a film matched by hand through the route ends with the new film's collection, or none", async () => {
+  const deps = makeDeps();
+  const film = (id: number, title: string, date: string, collection?: { id: number; name: string }) => ({
+    id, title, release_date: date, overview: "", poster_path: null, backdrop_path: null, vote_average: 7, genres: [], runtime: 100,
+    belongs_to_collection: collection ? { ...collection, poster_path: null, backdrop_path: null } : null,
+  });
+  deps.fakeTmdb.movieSearchResults = [{ id: 1, title: "Heat", originalTitle: null, year: 1995, popularity: 1, posterPath: null }];
+  deps.fakeTmdb.movieDetailsById[1] = film(1, "Heat", "1995-12-15", { id: 77, name: "Heat Collection" });
+  deps.fakeTmdb.movieDetailsById[2] = film(2, "Other", "2001-01-01", { id: 88, name: "Other Collection" });
+  deps.fakeTmdb.movieDetailsById[3] = film(3, "Loner", "2003-03-03");
+  touch(join(deps.mediaRoot, "movies/Heat (1995)/Heat (1995).mkv"), 10);
+  await deps.scanner.scan();
+  const id = deps.repo.getMovieByKey("movies:heat:1995")!.id;
+  expect(deps.repo.getItem(id)).toMatchObject({ collection_id: 77, release_date: "1995-12-15" });
+
+  const app = buildApp(deps);
+  for (const [tmdbId, collection, date] of [[2, 88, "2001-01-01"], [3, null, "2003-03-03"]] as const) {
+    const r = await request(app, "/admin/api/match", json("POST", { type: "movie", id, tmdbId }), LOCAL);
+    expect(r.status).toBe(202);
+    await deps.scanner.scan(); // joins or follows the scan the route started
+    expect(deps.repo.getItem(id)).toMatchObject({ tmdb_id: tmdbId, collection_id: collection, release_date: date });
+    expect(deps.repo.getItem(id)!.collection_checked_at).not.toBeNull();
+  }
 });
