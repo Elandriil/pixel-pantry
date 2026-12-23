@@ -324,9 +324,9 @@ export function catalogRoutes(deps: Deps): Hono {
     let pool = deps.repo.listMovies("movies");
     if (genre !== undefined) pool = pool.filter((m) => parseJson<string[]>(m.genres, []).includes(genre));
     if (pool.length === 0) throw new HttpError(404, "No movies");
+    if (not !== undefined && pool.some((m) => String(m.id) !== not)) pool = pool.filter((m) => String(m.id) !== not);
     const fresh = pool.filter((m) => unstarted(deps, m.id));
     if (fresh.length > 0) pool = fresh;
-    if (not !== undefined && pool.some((m) => String(m.id) !== not)) pool = pool.filter((m) => String(m.id) !== not);
     const pick = pool[Math.min(pool.length - 1, Math.floor((deps.random ?? Math.random)() * pool.length))]!;
     return c.json(toItemSummary(deps, pick, null));
   });

@@ -384,3 +384,15 @@ test("the random film needs the token", async () => {
   const r = await request(app, "/api/movies/random", { headers: { Authorization: "Bearer wrong" } });
   expect(r.status).toBe(401);
 });
+
+test("the random film is not the one just shown while another film exists, even if it is the only unstarted one", async () => {
+  for (const n of [0, 0.99]) {
+    const { deps, app } = setup();
+    deps.random = () => n;
+    const fresh = seedMovie(deps.repo, "Fresh");
+    const seen = seedMovie(deps.repo, "Seen");
+    play(deps, seen, 950, NOW);
+    const r = await request(app, `/api/movies/random?not=${fresh}`);
+    expect(r.json.id).toBe(seen);
+  }
+});
