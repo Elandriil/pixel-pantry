@@ -59,6 +59,13 @@ The admin page afterwards
   files on the disk.
 - Needs a look: titles that could not be matched, or were matched with
   doubt. Pick the right one there.
+- Missing episodes: the episodes of your shows that have aired but are not on
+  this PC and that you have not watched, per show, as ranges such as
+  S02E05-E08. Nothing from before the first episode you ever had is listed.
+  "Copy" copies a show's list, "Ignore" hides a show (it moves to "Ignored
+  shows", where "Watch again" brings it back), and "Check now" asks again at
+  once. The list also updates by itself after every scan and every hour. The
+  TV's show page has a line about it as well.
 - Posters & subtitles: the TMDB key and the OpenSubtitles account.
 - Settings: "Start with Windows", "Keep this computer awake while the TV is
   in use", the port, and "Quit server".

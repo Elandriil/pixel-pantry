@@ -63,7 +63,15 @@ On the Windows PC: download the zip, extract it, and copy the `win` folder anywh
 6. "Connect your TV": the TV app finds the server automatically and asks once for the **TV code** shown in Setup and on Home under "Connect a TV" (the API and the log call it the pairing PIN); "Get a new code" on Home makes a new one and disconnects every TV. Adding a folder or changing the TMDB key starts a check for new files by itself, and so does every start; "Check for new files" on Home (or "Rescan now" in the tray menu, or "Rescan" on the TV) starts one by hand.
 7. If the TV does not find the server, type its address on the TV as `host:port` without `http://` (e.g. `192.168.1.20:8765`). The address is on Home, in Setup and under Help & logs.
 
-The rest of the menu: "Library folders", "Needs a look" (titles TMDB could not place or was unsure about, matched by hand), "Posters & subtitles" (the TMDB key and the OpenSubtitles account), "Settings" (start with Windows, keep awake, port, "Quit server") and "Help & logs" (addresses, versions, the activity log).
+The rest of the menu: "Library folders", "Needs a look" (titles TMDB could not place or was unsure about, matched by hand), "Missing episodes" (what has aired and is not on the PC), "Posters & subtitles" (the TMDB key and the OpenSubtitles account), "Settings" (start with Windows, keep awake, port, "Quit server") and "Help & logs" (addresses, versions, the activity log).
+
+## Missing episodes
+
+An episode of a TV show or anime counts as missing when TMDB lists it as aired (its air date is today or earlier), no file of it is on the disk, and it was not watched. Specials never count. The starting point is the first episode the show has ever had on the disk or in the history (the lowest season and episode, deleted ones included): nothing before it is listed, so a show you began at season 3 does not report seasons 1 and 2, and an episode you watched and then deleted is not missing. A show whose files do not line up with TMDB's numbering (an episode TMDB's list lacks, or a season it lacks) is left out rather than listed wrongly, and so is a show TMDB could not place.
+
+The admin page lists them under "Missing episodes" in the menu: per show the count, the episodes as ranges (`S02E05–E08`) and when the newest one aired, with "Copy" (the list as text) and "Ignore". An ignored show moves to "Ignored shows" at the bottom, where "Watch again" brings it back. "Check now" asks TMDB at once for every show. The TV's show page has one line, for example "2 episodes not on the PC: S02E05–E06".
+
+TMDB is asked by the server in the background, never when a page is opened: pages and the admin view read what is stored. A check runs after every scan and then every hour, and asks about a show only when it is due: a show still airing every 20 hours, one TMDB lists as Ended or Canceled every 7 days, a show never checked at once. Until the first check of a show nothing is listed for it. `GET /admin/api/missing` is the report, `POST /admin/api/missing/check` starts a check and `PUT /admin/api/missing/shows/:id` with `{ "ignored": true | false }` sets the ignore; `GET /api/shows/:id` carries the optional `missing { count, ranges }`.
 
 ## Keeping the computer awake
 
