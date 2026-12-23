@@ -1,7 +1,7 @@
 # Library round: missing episodes, genre filter, random movie, movie collections — design
 
 Date: 2026-12-23
-Status: draft, waiting for the owner's approval
+Status: approved by the owner 2026-12-23
 
 ## Intent
 
