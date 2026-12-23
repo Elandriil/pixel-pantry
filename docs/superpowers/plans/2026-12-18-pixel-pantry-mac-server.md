@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-18-pixel-pantry-mac-server-design.md`. Read it before starting; section numbers below refer to it.
 
+**Correction, 2026-12-23 (owner):** the Mac build is for other people who have a Mac; the owner's own server stays the Windows PC (see the note at the top of the spec). Where a step below speaks of the owner's Mac or the owner's TV, read "the Mac this is built on" and "a TV". In the documentation task, the root `README.md` keeps "A Windows PC holds the media folders" as the main case and adds that the server can also be built for a Mac.
+
 ## Global Constraints
 
 - **Windows is not changed.** Do not edit `server/scripts/package-win.sh`, `fetch-ffprobe-win.sh`, `publish-dist.sh`, `TRAY_SCRIPT`, or the `win32` branches of `tray.ts`, `autostart.ts`, `trash.ts`. The existing tests in `test/tray.test.ts`, `test/autostart.test.ts` and the win32 cases of `test/trash.test.ts` keep passing with their expectations unchanged; tests are only added.

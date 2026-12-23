@@ -3,20 +3,28 @@
 Date: 2026-12-18
 Status: approved by the owner 2026-12-18
 
+Correction, 2026-12-23 (owner): the Mac build is for other people who have a
+Mac, so that they can use Pixel Pantry too. The owner's own server stays the
+Windows PC. The text below has been changed where it said the Mac replaces the
+PC. Not revisited in the light of this: the non-goal "no public download; the
+app is built on the Mac that runs it", which means a person with a Mac builds
+it from source.
+
 ## Intent
 
-The owner wants to run the Pixel Pantry server on a Mac the same way it is used
-on Windows: turn the computer on, turn the TV on, start watching from the TV.
-Nothing about the Mac should need attention in between.
+The owner wants the Pixel Pantry server to run on a Mac too, for people who have
+a Mac instead of a Windows PC, the same way it is used on Windows: turn the
+computer on, turn the TV on, start watching from the TV. Nothing about the Mac
+should need attention in between.
 
 On the Mac the server must be a real application: `Pixel Pantry.app`, started
 by double-click, no terminal window, a menu bar icon with the same menu as the
 Windows tray icon, and it starts by itself at login.
 
-The Mac replaces the Windows PC as the owner's server and starts clean: the
-library is scanned afresh, watch history starts from zero, and the TV is paired
-with the Mac once (owner's decision). The media folders are on the Mac's
-internal disk (owner's answer).
+A Mac server is its own, clean installation; it does not take over from a
+Windows PC, and the owner's own server stays the Windows PC. The library is
+scanned afresh, watch history starts from zero, and the TV is paired with the
+Mac once. The media folders are taken to be on the Mac's internal disk.
 
 The Windows build stays. It must keep working exactly as it does today.
 
@@ -34,9 +42,9 @@ The Windows build stays. It must keep working exactly as it does today.
   why, and a refused permission shows up as a readable error on the admin
   page, not as an empty library.
 - The TV app needs no change. A TV that has never paired finds the Mac server
-  by itself. The owner's TV is paired with the Windows server and ignores any
-  other server (`ServerResolver.kt`), so there the Mac's address and the PIN
-  are entered once on the TV; after that it reconnects by itself.
+  by itself. A TV that is already paired with another server (a Windows one, say)
+  ignores any other server (`ServerResolver.kt`), so there the Mac's address
+  and the PIN are entered once on the TV; after that it reconnects by itself.
 
 ## Non-goals
 
@@ -343,9 +351,11 @@ the Mac, which also covers what only the real system can show:
 - [ ] A library folder inside Documents or Downloads: the prompt names Pixel
       Pantry and shows the reason; refusing it gives the readable error on the
       admin page.
-- [ ] On the owner's TV (paired with the Windows server): entering the Mac's
-      address and the PIN once connects it, a file plays, and after the TV app
-      is restarted it reconnects to the Mac by itself.
+- [ ] On a TV paired with a Windows server: entering the Mac's address and the
+      PIN once connects it, a file plays, and after the TV app is restarted it
+      reconnects to the Mac by itself. (If the owner's TV is used for this, it
+      has to be pointed at the Windows server and paired again afterwards; the
+      emulator is the easier stand-in.)
 - [ ] A TV app with cleared data finds the Mac server by itself (emulator or
       the real TV).
 - [ ] Delete from the TV puts the file in the Trash.
