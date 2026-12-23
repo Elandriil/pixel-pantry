@@ -4,14 +4,14 @@ import { basename } from "node:path";
 import { libraryFilePath } from "../../config";
 import { episodeRanges, localDate, missingEpisodes } from "../../library/missing";
 import type { Track } from "../../library/probe";
-import type { FileRow, ItemRow, ShowRow } from "../../library/repo";
+import type { CollectionRow, FileRow, ItemRow, ShowRow } from "../../library/repo";
 import { imageUrl } from "../../metadata/images";
 import { audioChoiceFor } from "../../playback/audio";
 import { continueWatching, getPlayback } from "../../playback/progress";
 import { parsePick, subtitleChoiceFor } from "../../playback/subtitle";
 import { listSidecars, type SidecarTrack } from "../../subtitles/sidecar";
 import type {
-  Card, Category, CategoryPage, GenreCount, InfoResponse, ItemDetail, ItemSummary, Row, SearchResponse, SeasonDetail, ShowDetail,
+  Card, Category, CategoryPage, CollectionDetail, CollectionSummary, GenreCount, InfoResponse, ItemDetail, ItemSummary, Row, SearchResponse, SeasonDetail, ShowDetail,
   ShowSummary, SubtitleTrack,
 } from "../../types";
 import type { Deps } from "../deps";
@@ -108,6 +108,11 @@ export function toShowSummary(db: Database, row: ShowRow): ShowSummary {
   };
 }
 
+export function categoryParam(raw: string): Category {
+  if (!CATEGORIES.includes(raw as Category)) throw new HttpError(404, "Unknown category");
+  return raw as Category;
+}
+
 export function parseId(raw: string): number {
   const id = Number(raw);
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Invalid id");
@@ -151,6 +156,55 @@ function libraryCards(deps: Deps, categories: readonly Category[]): { card: Card
     }
   }
   return out;
+}
+
+/** Oldest release first; films without a date last, by year, then title. */
+function releaseOrder(a: ItemRow, b: ItemRow): number {
+  if ((a.release_date === null) !== (b.release_date === null)) return a.release_date === null ? 1 : -1;
+  if (a.release_date !== null && b.release_date !== null && a.release_date !== b.release_date) return a.release_date < b.release_date ? -1 : 1;
+  return (a.year ?? 9999) - (b.year ?? 9999) || byTitle(a.title, b.title);
+}
+
+/** The collection's films in this category, oldest first, or 404 with fewer than two. */
+export function collectionFilms(deps: Deps, category: Category, id: number): { row: CollectionRow; films: ItemRow[] } {
+  const row = deps.repo.getCollection(id);
+  const films = deps.repo.listCollectionMovies(category, id).sort(releaseOrder);
+  if (!row || films.length < 2) throw new HttpError(404, "Collection not found");
+  return { row, films };
+}
+
+function toCollectionSummary(deps: Deps, category: Category, row: CollectionRow, films: ItemRow[]): CollectionSummary {
+  const items = films.map((f) => toItemSummary(deps, f, null));
+  return {
+    id: row.id,
+    category,
+    title: row.name,
+    poster: imageUrl("w500", row.poster_path) ?? items[0]?.poster ?? null,
+    backdrop: imageUrl("w1280", row.backdrop_path),
+    filmCount: items.length,
+    unwatchedCount: items.filter((i) => !i.progress?.watched).length,
+    addedAt: Math.max(...items.map((i) => i.addedAt)),
+  };
+}
+
+/** Collection cards for the films of each collection with two or more films, the other films staying as they are. */
+function withCollections(deps: Deps, category: Category, entries: ReturnType<typeof libraryCards>): ReturnType<typeof libraryCards> {
+  const groups = new Map<number, ItemRow[]>();
+  for (const row of deps.repo.listMovies(category)) {
+    if (row.collection_id === null || row.tmdb_id === null) continue;
+    groups.set(row.collection_id, [...(groups.get(row.collection_id) ?? []), row]);
+  }
+  const grouped = new Set<number>();
+  const out: ReturnType<typeof libraryCards> = [];
+  for (const [id, films] of groups) {
+    const row = deps.repo.getCollection(id);
+    if (!row || films.length < 2) continue;
+    films.forEach((f) => grouped.add(f.id));
+    const collection = toCollectionSummary(deps, category, row, films);
+    const genres = [...new Set(films.flatMap((f) => parseJson<string[]>(f.genres, [])))];
+    out.push({ card: { kind: "collection", collection }, title: collection.title, addedAt: collection.addedAt, genres });
+  }
+  return [...entries.filter((e) => e.card.kind !== "item" || !grouped.has(e.card.item.id)), ...out];
 }
 
 function recentRow(entries: ReturnType<typeof libraryCards>): Row {
@@ -305,16 +359,29 @@ export function catalogRoutes(deps: Deps): Hono {
   });
 
   r.get("/categories/:category", (c) => {
-    const category = c.req.param("category") as Category;
-    if (!CATEGORIES.includes(category)) throw new HttpError(404, "Unknown category");
+    const category = categoryParam(c.req.param("category"));
     const entries = libraryCards(deps, [category]);
     const genre = c.req.query("genre");
-    const shown = genre === undefined ? entries : entries.filter((e) => e.genres.includes(genre));
+    // Collection cards only for an app that asks; Recently added keeps the single films, the genres count them one by one.
+    const listed = c.req.query("collections") === "1" && category === "movies" ? withCollections(deps, category, entries) : entries;
+    const shown = genre === undefined ? listed : listed.filter((e) => e.genres.includes(genre));
     const rows =
-      genre === undefined ? [continueRow(deps, category), recentRow(entries), allRow(entries)] : [allRow(shown, genre)];
+      genre === undefined ? [continueRow(deps, category), recentRow(entries), allRow(listed)] : [allRow(shown, genre)];
     const page: CategoryPage = { category, rows, genres: genreCounts(entries) };
-    if (category === "movies" && shown.some((e) => e.card.kind === "item")) page.random = true;
+    if (category === "movies" && shown.some((e) => e.card.kind !== "show")) page.random = true;
     return c.json(page);
+  });
+
+  r.get("/categories/:category/collections/:id", (c) => {
+    const category = categoryParam(c.req.param("category"));
+    const { row, films } = collectionFilms(deps, category, parseId(c.req.param("id")));
+    const items = films.map((f) => toItemSummary(deps, f, null));
+    const detail: CollectionDetail = {
+      collection: toCollectionSummary(deps, category, row, films),
+      films: items,
+      resume: items.find((i) => !i.progress?.watched) ?? items[0]!,
+    };
+    return c.json(detail);
   });
 
   /** A random live film of the movies category, preferring unstarted ones and avoiding `not`. */

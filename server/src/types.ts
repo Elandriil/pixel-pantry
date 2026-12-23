@@ -12,7 +12,9 @@ export type FetchFn = typeof fetch;
 export interface Progress { position: number; duration: number; watched: boolean }
 export interface ItemSummary { id: number; type: 'episode' | 'movie'; category: Category; title: string; showId: number | null; showTitle: string | null; season: number | null; episode: number | null; episodeEnd: number | null; year: number | null; runtime: number | null; overview: string | null; poster: string | null; backdrop: string | null; still: string | null; airDate: string | null; progress: Progress | null; addedAt: number }
 export interface ShowSummary { id: number; category: Category; title: string; year: number | null; overview: string | null; poster: string | null; backdrop: string | null; rating: number | null; genres: string[]; episodeCount: number; unwatchedCount: number; matched: boolean; addedAt: number }
-export type Card = { kind: 'show'; show: ShowSummary; nextUp?: ItemSummary } | { kind: 'item'; item: ItemSummary; reason?: 'resume' | 'next' }
+export interface CollectionSummary { id: number; category: Category; title: string; poster: string | null; backdrop: string | null; filmCount: number; unwatchedCount: number; addedAt: number }
+export type Card = { kind: 'show'; show: ShowSummary; nextUp?: ItemSummary } | { kind: 'item'; item: ItemSummary; reason?: 'resume' | 'next' } | { kind: 'collection'; collection: CollectionSummary }
+export interface CollectionDetail { collection: CollectionSummary; films: ItemSummary[]; resume: ItemSummary }
 export interface Row { key: 'continue' | 'recent' | 'all'; title: string; cards: Card[] }
 export interface GenreCount { name: string; count: number }
 /** `genres` and `random` only come with a category page; `random` says the answer has a film to pick. */

@@ -396,3 +396,152 @@ test("the random film is not the one just shown while another film exists, even 
     expect(r.json.id).toBe(seen);
   }
 });
+
+// --- movie collections ---
+
+type TestDeps = ReturnType<typeof makeDeps>;
+
+/** A film of collection `collection`; `date` is its release date, `tmdb` its TMDB id (null = matched by hand). */
+function seedFilm(deps: TestDeps, title: string, collection: number | null, date: string | null, tmdb: number | null = 1000 + title.length) {
+  const id = seedMovie(deps.repo, title);
+  deps.db.run("UPDATE items SET collection_id = ?, release_date = ?, tmdb_id = ? WHERE id = ?", [collection, date, tmdb, id]);
+  return id;
+}
+
+function lotrSetup() {
+  const { deps, app } = setup();
+  deps.repo.upsertCollection({ id: 119, name: "The Lord of the Rings Collection", poster_path: "/lotr.jpg", backdrop_path: "/lotr-bd.jpg" });
+  const fellowship = seedFilm(deps, "The Fellowship of the Ring", 119, "2001-12-19");
+  const towers = seedFilm(deps, "The Two Towers", 119, "2002-12-18");
+  const king = seedFilm(deps, "The Return of the King", 119, "2003-12-17");
+  const heat = seedFilm(deps, "Heat", null, "1995-12-15");
+  return { deps, app, fellowship, towers, king, heat };
+}
+
+const allCards = (json: any) => json.rows.find((row: any) => row.key === "all").cards;
+const label = (c: any) => (c.kind === "collection" ? `collection:${c.collection.title}` : `item:${c.item.title}`);
+
+test("without collections=1 the films come one by one and no card is a collection", async () => {
+  const { app } = lotrSetup();
+  const r = await request(app, "/api/categories/movies");
+  expect(allCards(r.json).map(label)).toEqual([
+    "item:Heat", "item:The Fellowship of the Ring", "item:The Return of the King", "item:The Two Towers",
+  ]);
+  expect(JSON.stringify(r.json)).not.toContain('"kind":"collection"');
+  const g = await request(app, "/api/categories/movies?genre=Adventure");
+  expect(JSON.stringify(g.json)).not.toContain('"kind":"collection"');
+  expect(JSON.stringify((await request(app, "/api/home")).json)).not.toContain('"kind":"collection"');
+});
+
+test("collections=1 turns the films of a collection into one card among the others by title", async () => {
+  const { deps, app, fellowship } = lotrSetup();
+  setWatched(deps.db, fellowship, true, NOW);
+  const r = await request(app, "/api/categories/movies?collections=1");
+  const cards = allCards(r.json);
+  expect(cards.map(label)).toEqual(["item:Heat", "collection:The Lord of the Rings Collection"]);
+  expect(cards[1].collection).toMatchObject({
+    id: 119, category: "movies", title: "The Lord of the Rings Collection", filmCount: 3, unwatchedCount: 2,
+    poster: expect.stringContaining("/lotr.jpg"), backdrop: expect.stringContaining("/lotr-bd.jpg"),
+  });
+  expect(r.json.rows.find((row: any) => row.key === "recent").cards.map((c: any) => c.kind)).toEqual(["item", "item", "item", "item"]);
+  expect(r.json.rows.find((row: any) => row.key === "continue").cards.every((c: any) => c.kind === "item")).toBe(true);
+  expect(r.json.random).toBe(true);
+});
+
+test("a collection's addedAt is its newest film's and its poster falls back to the first film's", async () => {
+  const { deps, app, towers } = lotrSetup();
+  deps.repo.upsertCollection({ id: 119, name: "The Lord of the Rings Collection", poster_path: null, backdrop_path: null });
+  deps.db.run("UPDATE items SET poster_path = '/first.jpg' WHERE title = 'The Fellowship of the Ring'");
+  setAddedAt(deps, towers, NOW + 500);
+  const r = await request(app, "/api/categories/movies?collections=1");
+  const col = allCards(r.json)[1].collection;
+  expect(col.addedAt).toBe(NOW + 500);
+  expect(col.poster).toContain("/first.jpg");
+  expect(col.backdrop).toBeNull();
+});
+
+test("random stays true when every film sits inside a collection", async () => {
+  const { deps, app, heat } = lotrSetup();
+  deps.repo.setItemDeleted(heat, NOW);
+  const r = await request(app, "/api/categories/movies?collections=1");
+  expect(allCards(r.json).map((c: any) => c.kind)).toEqual(["collection"]);
+  expect(r.json.random).toBe(true);
+});
+
+test("a collection with one live film stays an item card", async () => {
+  const { deps, app, towers, king } = lotrSetup();
+  deps.repo.setItemDeleted(towers, NOW);
+  deps.repo.setItemDeleted(king, NOW);
+  const r = await request(app, "/api/categories/movies?collections=1");
+  expect(allCards(r.json).map(label)).toEqual(["item:Heat", "item:The Fellowship of the Ring"]);
+});
+
+test("a film without a tmdb id is never part of a collection", async () => {
+  const { deps, app, king } = lotrSetup();
+  deps.db.run("UPDATE items SET tmdb_id = NULL WHERE id = ?", [king]);
+  const r = await request(app, "/api/categories/movies?collections=1");
+  expect(allCards(r.json).map(label)).toEqual([
+    "item:Heat", "collection:The Lord of the Rings Collection", "item:The Return of the King",
+  ]);
+  expect(allCards(r.json)[1].collection.filmCount).toBe(2);
+  const d = await request(app, "/api/categories/movies/collections/119");
+  expect(d.json.films.map((f: any) => f.id)).not.toContain(king);
+  deps.db.run("UPDATE items SET tmdb_id = NULL WHERE collection_id = 119");
+  expect((await request(app, "/api/categories/movies/collections/119")).status).toBe(404);
+});
+
+test("collections=1 under a genre keeps the collection when one of its films has the genre", async () => {
+  const { deps, app, towers, heat } = lotrSetup();
+  setGenres(deps, "items", towers, ["Adventure"]);
+  setGenres(deps, "items", heat, ["Action"]);
+  const r = await request(app, "/api/categories/movies?collections=1&genre=Adventure");
+  expect(r.json.rows).toHaveLength(1);
+  expect(r.json.rows[0]).toMatchObject({ key: "all", title: "Adventure" });
+  expect(r.json.rows[0].cards.map(label)).toEqual(["collection:The Lord of the Rings Collection"]);
+  // the genre counts stay film by film
+  expect(r.json.genres).toEqual([{ name: "Action", count: 1 }, { name: "Adventure", count: 1 }]);
+  const other = await request(app, "/api/categories/movies?collections=1&genre=Action");
+  expect(other.json.rows[0].cards.map(label)).toEqual(["item:Heat"]);
+});
+
+test("the collection page lists the films by release date, films without one last", async () => {
+  const { deps, app, fellowship, towers, king } = lotrSetup();
+  // two films of one year on different dates, one with no date but an older year, one with no date or year
+  const a = seedFilm(deps, "Zed", 119, "2003-01-05");
+  const b = seedFilm(deps, "Alpha", 119, "2003-06-01");
+  const c = seedFilm(deps, "Undated Old", 119, null);
+  const d = seedFilm(deps, "Undated New", 119, null);
+  deps.db.run("UPDATE items SET year = 1999 WHERE id = ?", [c]);
+  deps.db.run("UPDATE items SET year = 2010 WHERE id = ?", [d]);
+  const r = await request(app, "/api/categories/movies/collections/119");
+  expect(r.status).toBe(200);
+  expect(r.json.films.map((f: any) => f.id)).toEqual([fellowship, towers, a, b, king, c, d]);
+  expect(r.json.collection).toMatchObject({ id: 119, filmCount: 7, unwatchedCount: 7 });
+});
+
+test("resume is the first unwatched film, else the first film", async () => {
+  const { deps, app, fellowship, towers, king } = lotrSetup();
+  const url = "/api/categories/movies/collections/119";
+  expect((await request(app, url)).json.resume.id).toBe(fellowship);
+  setWatched(deps.db, fellowship, true, NOW);
+  expect((await request(app, url)).json.resume.id).toBe(towers);
+  setWatched(deps.db, towers, true, NOW);
+  setWatched(deps.db, king, true, NOW);
+  const all = await request(app, url);
+  expect(all.json.resume.id).toBe(fellowship);
+  expect(all.json.collection.unwatchedCount).toBe(0);
+});
+
+test("the collection page is 404 with fewer than two films, for another category and for a bad id", async () => {
+  const { deps, app, towers, king } = lotrSetup();
+  expect((await request(app, "/api/categories/tv/collections/119")).status).toBe(404);
+  expect((await request(app, "/api/categories/nope/collections/119")).status).toBe(404);
+  expect((await request(app, "/api/categories/movies/collections/abc")).status).toBe(400);
+  expect((await request(app, "/api/categories/movies/collections/555")).json).toEqual({ error: "Collection not found" });
+  deps.repo.setItemDeleted(towers, NOW);
+  expect((await request(app, "/api/categories/movies/collections/119")).status).toBe(200);
+  deps.repo.setItemDeleted(king, NOW);
+  const r = await request(app, "/api/categories/movies/collections/119");
+  expect(r.status).toBe(404);
+  expect(r.json).toEqual({ error: "Collection not found" });
+});

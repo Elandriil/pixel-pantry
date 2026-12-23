@@ -438,3 +438,36 @@ test("a ping counts as TV activity", async () => {
   expect(activity).toBe(1);
   expect(deps.presence.lastSeenAt).toBe(NOW);
 });
+
+test("the collection watched route marks and unmarks every film of the collection and nothing else", async () => {
+  const { deps, app } = setup();
+  deps.repo.upsertCollection({ id: 119, name: "Trilogy", poster_path: null, backdrop_path: null });
+  const films = ["One", "Two", "Three"].map((t) => {
+    const id = seedMovie(deps.repo, t);
+    deps.db.run("UPDATE items SET collection_id = 119, tmdb_id = 5 WHERE id = ?", [id]);
+    return id;
+  });
+  const other = seedMovie(deps.repo, "Other");
+  const watched = async (id: number) => (await request(app, `/api/items/${id}`)).json.item.progress?.watched === true;
+
+  const on = await request(app, "/api/categories/movies/collections/119/watched", post({ watched: true }));
+  expect(on.status).toBe(200);
+  expect(on.json).toEqual({ ok: true });
+  expect(await Promise.all(films.map(watched))).toEqual([true, true, true]);
+  expect(await watched(other)).toBe(false);
+
+  await request(app, "/api/categories/movies/collections/119/watched", post({ watched: false }));
+  expect(await Promise.all(films.map(watched))).toEqual([false, false, false]);
+  expect(await watched(other)).toBe(false);
+});
+
+test("the collection watched route is 404 for an unknown collection and 400 without a boolean", async () => {
+  const { deps, app } = setup();
+  deps.repo.upsertCollection({ id: 119, name: "Trilogy", poster_path: null, backdrop_path: null });
+  for (const t of ["One", "Two"]) {
+    deps.db.run("UPDATE items SET collection_id = 119, tmdb_id = 5 WHERE id = ?", [seedMovie(deps.repo, t)]);
+  }
+  expect((await request(app, "/api/categories/movies/collections/7/watched", post({ watched: true }))).status).toBe(404);
+  expect((await request(app, "/api/categories/tv/collections/119/watched", post({ watched: true }))).status).toBe(404);
+  expect((await request(app, "/api/categories/movies/collections/119/watched", post({ watched: "yes" }))).status).toBe(400);
+});

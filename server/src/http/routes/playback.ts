@@ -11,7 +11,7 @@ import type { DeleteResponse, HistoryResponse, ProgressResponse, Settings } from
 import { jsonBody } from "../body";
 import type { Deps } from "../deps";
 import { HttpError } from "../errors";
-import { audioOf, liveFiles, liveItem, liveShow, parseId, parseJson, subtitleTracks, toItemSummary } from "./catalog";
+import { audioOf, categoryParam, collectionFilms, liveFiles, liveItem, liveShow, parseId, parseJson, subtitleTracks, toItemSummary } from "./catalog";
 
 const SETTINGS_KEY = "client";
 const DEFAULT_SETTINGS: Settings = { skipBackSeconds: 10, skipForwardSeconds: 10, autoplayNext: true };
@@ -119,6 +119,17 @@ export function playbackRoutes(deps: Deps): Hono {
     const b = await jsonBody(c);
     if (typeof b.watched !== "boolean") throw new HttpError(400, "watched must be a boolean");
     setWatched(deps.db, item.id, b.watched, deps.now());
+    return c.json({ ok: true });
+  });
+
+  r.post("/categories/:category/collections/:id/watched", async (c) => {
+    const { films } = collectionFilms(deps, categoryParam(c.req.param("category")), parseId(c.req.param("id")));
+    const b = await jsonBody(c);
+    if (typeof b.watched !== "boolean") throw new HttpError(400, "watched must be a boolean");
+    const now = deps.now();
+    deps.db.transaction(() => {
+      for (const f of films) setWatched(deps.db, f.id, b.watched as boolean, now);
+    })();
     return c.json({ ok: true });
   });
 

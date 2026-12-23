@@ -217,7 +217,7 @@ export class Repo {
       ),
       collectionGet: p("SELECT * FROM collections WHERE id = ?"),
       collectionMovies: p(
-        "SELECT * FROM items WHERE type = 'movie' AND category = ? AND collection_id = ? AND deleted_at IS NULL ORDER BY release_date, title COLLATE NOCASE",
+        "SELECT * FROM items WHERE type = 'movie' AND category = ? AND collection_id = ? AND tmdb_id IS NOT NULL AND deleted_at IS NULL ORDER BY release_date, title COLLATE NOCASE",
       ),
       searchShows: p("SELECT * FROM shows WHERE deleted_at IS NULL AND title LIKE ? COLLATE NOCASE ORDER BY title COLLATE NOCASE"),
       searchMovies: p(
@@ -517,7 +517,7 @@ export class Repo {
     return (this.q.collectionGet!.get(id) as CollectionRow | null) ?? null;
   }
 
-  /** The live films of a collection in one category, oldest release first. */
+  /** The live films of a collection in one category, oldest release first. A film without a TMDB id is never part of one. */
   listCollectionMovies(category: string, collectionId: number): ItemRow[] {
     return this.q.collectionMovies!.all(category, collectionId) as ItemRow[];
   }
