@@ -164,7 +164,8 @@ private fun PairWithServer(
         color = MaterialTheme.colorScheme.onBackground,
     )
     Text(
-        stringResource(R.string.pair_detail, state.baseUrl),
+        // the admin page answers on the computer itself only, and only as localhost
+        stringResource(R.string.pair_detail, state.baseUrl.removePrefix("http://"), state.baseUrl.substringAfterLast(':')),
         style = MaterialTheme.typography.bodyLarge,
         color = secondary,
     )
