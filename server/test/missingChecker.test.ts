@@ -1,0 +1,245 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { openDb } from "../src/db/db";
+import { buildApp } from "../src/http/app";
+import { AIRING_RECHECK_MS, ENDED_RECHECK_MS, MissingChecker } from "../src/library/missingChecker";
+import { Repo } from "../src/library/repo";
+import { Logger } from "../src/log";
+import type { TmdbSeason, TmdbTvDetails } from "../src/metadata/tmdb";
+import { fakeTmdb, seedMovie, seedShow, tmpDir } from "./helpers";
+import { makeDeps, request } from "./http/helpers";
+
+const T0 = new Date(2026, 11, 23, 12).getTime();
+const HOUR = 60 * 60 * 1000;
+
+const details = (id: number, status: string, counts: number[]): TmdbTvDetails => ({
+  id,
+  name: `Show ${id}`,
+  first_air_date: "2020-01-01",
+  overview: "",
+  poster_path: null,
+  backdrop_path: null,
+  vote_average: 7,
+  genres: [],
+  status,
+  seasons: counts.map((n, i) => ({ season_number: i + 1, name: `Season ${i + 1}`, episode_count: n, poster_path: null })),
+});
+
+const season = (n: number, airDates: (string | null)[]): TmdbSeason => ({
+  season_number: n,
+  name: `Season ${n}`,
+  poster_path: null,
+  episodes: airDates.map((air_date, i) => ({
+    id: n * 100 + i, episode_number: i + 1, name: `E${i + 1}`, overview: "", still_path: null, air_date, runtime: null,
+  })),
+});
+
+function setup() {
+  const db = openDb(":memory:");
+  const repo = new Repo(db);
+  const tmdb = fakeTmdb();
+  const log = new Logger(join(tmpDir(), "server.log"));
+  let clock = T0;
+  const checker = new MissingChecker({ db, repo, tmdb, log, now: () => clock });
+  /** A matched show with files in the given seasons (`seasons[i]` = episode numbers of season i + 1). */
+  const addShow = (title: string, tmdbId: number, seasons: number[][], category: "tv" | "anime" = "tv") => {
+    const { showId } = seedShow(repo, { title, category, seasons });
+    repo.updateShowMeta(showId, { tmdb_id: tmdbId });
+    return showId;
+  };
+  return { db, repo, tmdb, checker, addShow, advance: (ms: number) => (clock += ms), now: () => clock };
+}
+
+const PAST = "2020-02-01";
+const FUTURE = "2030-01-01";
+const stored = (repo: Repo, showId: number, seasonNo: number) =>
+  repo.listTmdbEpisodes(showId).filter((e) => e.season === seasonNo);
+
+test("first run fetches every season from the starting season on, also one without files", async () => {
+  const { repo, tmdb, checker, addShow } = setup();
+  const id = addShow("A", 10, [[], [1]]);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [2, 2, 2]);
+  for (const n of [1, 2, 3]) tmdb.seasonsByIdAndNumber[`10:${n}`] = season(n, [PAST, PAST]);
+  const st = await checker.check();
+  expect(st).toMatchObject({ state: "idle", checkedAt: T0, lastError: null });
+  expect(tmdb.calls.tvSeason).toBe(2);
+  expect(stored(repo, id, 1)).toEqual([]);
+  expect(stored(repo, id, 2)).toHaveLength(2);
+  expect(stored(repo, id, 3)).toHaveLength(2);
+  expect(repo.getShow(id)!.missing_checked_at).toBe(T0);
+});
+
+test("a second run within 20 hours asks TMDB nothing", async () => {
+  const { tmdb, checker, addShow, advance } = setup();
+  addShow("A", 10, [[1]]);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [2]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST, PAST]);
+  await checker.check();
+  const before = { ...tmdb.calls };
+  advance(AIRING_RECHECK_MS - HOUR);
+  await checker.check();
+  expect(tmdb.calls.tvDetails).toBe(before.tvDetails);
+  expect(tmdb.calls.tvSeason).toBe(before.tvSeason);
+});
+
+test("after 20 hours an airing show refetches its newest season and any with undated episodes", async () => {
+  const { tmdb, checker, addShow, advance } = setup();
+  addShow("A", 10, [[1], [1], [1]]);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [1, 1, 1]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST]);
+  tmdb.seasonsByIdAndNumber["10:2"] = season(2, [PAST]);
+  tmdb.seasonsByIdAndNumber["10:3"] = season(3, [PAST]);
+  await checker.check();
+  expect(tmdb.calls.tvSeason).toBe(3);
+  advance(AIRING_RECHECK_MS + 1);
+  await checker.check();
+  // S01 and S02 are complete and aired; only the newest season (S03) is asked again
+  expect(tmdb.calls.tvDetails).toBe(2);
+  expect(tmdb.calls.tvSeason).toBe(4);
+});
+
+test("a season with an undated or future episode is refetched when the show is due", async () => {
+  const { repo, tmdb, checker, addShow, advance } = setup();
+  const id = addShow("A", 10, [[1], [1], [1]]);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [1, 1, 1]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [null]);
+  tmdb.seasonsByIdAndNumber["10:2"] = season(2, [FUTURE]);
+  tmdb.seasonsByIdAndNumber["10:3"] = season(3, [PAST]);
+  await checker.check();
+  expect(tmdb.calls.tvSeason).toBe(3);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST]);
+  advance(AIRING_RECHECK_MS + 1);
+  await checker.check();
+  expect(tmdb.calls.tvSeason).toBe(6);
+  expect(stored(repo, id, 1)[0]!.air_date).toBe(PAST);
+});
+
+test("an ended show waits 7 days", async () => {
+  const { tmdb, checker, addShow, advance } = setup();
+  addShow("A", 10, [[1]]);
+  tmdb.tvDetailsById[10] = details(10, "Ended", [1]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST]);
+  await checker.check();
+  advance(ENDED_RECHECK_MS - HOUR);
+  await checker.check();
+  expect(tmdb.calls.tvDetails).toBe(1);
+  advance(2 * HOUR);
+  await checker.check();
+  expect(tmdb.calls.tvDetails).toBe(2);
+});
+
+test("force rechecks now", async () => {
+  const { tmdb, checker, addShow } = setup();
+  addShow("A", 10, [[1]]);
+  tmdb.tvDetailsById[10] = details(10, "Ended", [1]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST]);
+  await checker.check();
+  await checker.check({ force: true });
+  expect(tmdb.calls.tvDetails).toBe(2);
+});
+
+test("a newly added older season is fetched without waiting", async () => {
+  const { repo, tmdb, checker, addShow, advance } = setup();
+  const id = addShow("A", 10, [[], [1]]);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [1, 1]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST]);
+  tmdb.seasonsByIdAndNumber["10:2"] = season(2, [PAST]);
+  await checker.check();
+  expect(stored(repo, id, 1)).toEqual([]);
+  // a file for S01 appears: S01 now lies on or after the starting season and has no rows
+  repo.insertItem(
+    { type: "episode", category: "tv", show_id: id, season_number: 1, episode_number: 1, parsed_title: "A", title: "A S1E1" }, T0,
+  );
+  advance(HOUR);
+  const before = tmdb.calls.tvDetails;
+  await checker.check();
+  expect(tmdb.calls.tvDetails).toBe(before);
+  expect(stored(repo, id, 1)).toHaveLength(1);
+});
+
+test("ignored, unmatched, hidden and movie-only entries are skipped", async () => {
+  const { repo, tmdb, checker, addShow } = setup();
+  const ignored = addShow("Ignored", 1, [[1]]);
+  repo.setShowMissingIgnored(ignored, true);
+  seedShow(repo, { title: "Unmatched", category: "tv", seasons: [[1]] });
+  const hidden = addShow("Hidden", 2, [[1]]);
+  repo.setShowDeleted(hidden, T0);
+  seedMovie(repo, "Film");
+  const noFiles = repo.insertShow({ category: "tv", parsed_key: "tv:nofiles", parsed_title: "N", title: "N" }, T0);
+  repo.updateShowMeta(noFiles, { tmdb_id: 3 });
+  const movies = repo.insertShow({ category: "movies", parsed_key: "movies:x", parsed_title: "M", title: "M" }, T0);
+  repo.updateShowMeta(movies, { tmdb_id: 4 });
+  await checker.check();
+  expect(tmdb.calls.tvDetails).toBe(0);
+  expect(tmdb.calls.tvSeason).toBe(0);
+});
+
+test("TMDB 404 for one show does not stop the run", async () => {
+  const { repo, tmdb, checker, addShow } = setup();
+  const a = addShow("A", 10, [[1]]);
+  const b = addShow("B", 11, [[1]]);
+  // no details for 10: the fake answers "TMDB 404"
+  tmdb.tvDetailsById[11] = details(11, "Returning Series", [1]);
+  tmdb.seasonsByIdAndNumber["11:1"] = season(1, [PAST]);
+  const st = await checker.check();
+  expect(st.lastError).toBeNull();
+  expect(repo.getShow(a)!.missing_checked_at).toBe(T0);
+  expect(repo.getShow(b)!.missing_checked_at).toBe(T0);
+  expect(stored(repo, b, 1)).toHaveLength(1);
+});
+
+test("an unreachable TMDB ends the run and keeps what is stored", async () => {
+  const { repo, tmdb, checker, addShow, advance } = setup();
+  const a = addShow("A", 10, [[1]]);
+  const b = addShow("B", 11, [[1]]);
+  tmdb.tvDetailsById[10] = details(10, "Returning Series", [1]);
+  tmdb.tvDetailsById[11] = details(11, "Returning Series", [1]);
+  tmdb.seasonsByIdAndNumber["10:1"] = season(1, [PAST]);
+  tmdb.seasonsByIdAndNumber["11:1"] = season(1, [PAST]);
+  await checker.check();
+  const before = [a, b].map((id) => repo.listTmdbEpisodes(id));
+  advance(AIRING_RECHECK_MS + 1);
+  tmdb.tvDetails = async () => {
+    throw new Error("TMDB request timed out");
+  };
+  const st = await checker.check();
+  expect(st.lastError).toBe("TMDB request timed out");
+  expect(st.checkedAt).toBe(T0);
+  expect([a, b].map((id) => repo.listTmdbEpisodes(id))).toEqual(before);
+  expect(repo.getShow(a)!.missing_checked_at).toBe(T0);
+});
+
+test("concurrent calls share one run", async () => {
+  const { tmdb, checker, addShow } = setup();
+  addShow("A", 10, [[1]]);
+  addShow("B", 11, [[1]], "anime");
+  for (const id of [10, 11]) {
+    tmdb.tvDetailsById[id] = details(id, "Returning Series", [1]);
+    tmdb.seasonsByIdAndNumber[`${id}:1`] = season(1, [PAST]);
+  }
+  const first = checker.check();
+  expect(checker.status().state).toBe("checking");
+  const second = checker.check();
+  expect(second).toBe(first);
+  await Promise.all([first, second]);
+  expect(tmdb.calls.tvDetails).toBe(2);
+  expect(checker.status().state).toBe("idle");
+});
+
+test("re-matching a show clears its stored episodes", async () => {
+  const deps = makeDeps();
+  const { showId } = seedShow(deps.repo, { title: "Mystery", category: "tv", seasons: [[1]] });
+  deps.repo.updateShowMeta(showId, { tmdb_id: 1 });
+  deps.repo.replaceTmdbEpisodes(showId, 1, [{ episode: 1, title: "x", air_date: PAST }]);
+  deps.repo.setShowMissingChecked(showId, 5);
+  deps.scanner.scan = () => Promise.resolve(deps.scanner.status());
+  const app = buildApp(deps);
+  const r = await request(
+    app, "/admin/api/match",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "show", id: showId, tmdbId: 555 }) },
+    { remoteAddr: "127.0.0.1" },
+  );
+  expect(r.status).toBe(202);
+  expect(deps.repo.listTmdbEpisodes(showId)).toEqual([]);
+  expect(deps.repo.getShow(showId)!.missing_checked_at).toBeNull();
+});

@@ -5,6 +5,7 @@ import { openDb } from "./db/db";
 import { trashPaths } from "./fs/trash";
 import { TvPresence } from "./http/auth";
 import type { Deps, KeepAwakeTracker } from "./http/deps";
+import { MissingChecker } from "./library/missingChecker";
 import { probeFile } from "./library/probe";
 import { Repo } from "./library/repo";
 import { Scanner } from "./library/scanner";
@@ -54,6 +55,7 @@ export function buildDeps(opts: {
   const images = new ImageStore({ dir: join(dataDir, "images"), fetchFn: fetch });
   const ffprobe = resolveFfprobePath();
   const scanner = new Scanner({ repo, tmdb, probe: (p) => probeFile(ffprobe, p), libraries: () => cfg.libraries, log });
+  const missing = new MissingChecker({ db, repo, tmdb, log });
 
   return {
     db,
@@ -66,6 +68,7 @@ export function buildDeps(opts: {
       opts.onConfigSaved(prev, next);
     },
     scanner,
+    missing,
     tmdb,
     os,
     images,

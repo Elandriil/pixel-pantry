@@ -301,6 +301,9 @@ export function adminRoutes(deps: Deps): Hono<Env> {
       repo.setShowMatchError(id, null, null);
       // otherwise episodes keep their old TMDB ids and season metadata is never refetched
       repo.resetShowEpisodesMatch(id);
+      // the old show's episode list must not outlive the match
+      repo.clearTmdbEpisodes(id);
+      repo.setShowMissingChecked(id, null);
     } else {
       const movie = repo.getItem(id);
       if (!movie || movie.type !== "movie" || movie.parsed_key === null) throw new HttpError(404, "Movie not found");

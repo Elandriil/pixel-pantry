@@ -5,6 +5,7 @@ import { buildApp } from "./http/app";
 import { applyAutostart } from "./autostart";
 import type { Library } from "./config";
 import { backendFor, KeepAwake } from "./keepAwake";
+import { MISSING_TICK_MS } from "./library/missingChecker";
 import { watchFolders } from "./library/watcher";
 import { Logger } from "./log";
 import { dataDir } from "./paths";
@@ -87,6 +88,9 @@ const tray = startTray(port, log, { dataDir: dir });
 // Re-applied at every start so the Run entry follows the exe when the folder is moved.
 void applyAutostart(deps.config().startWithWindows, log);
 void deps.scanner.scan();
+// episode lists: after each scan, and hourly for shows that are due; the timer is no TV activity
+deps.scanner.onFinished(() => void deps.missing.check());
+setInterval(() => void deps.missing.check(), MISSING_TICK_MS).unref();
 
 let quitting = false;
 async function quit(): Promise<void> {

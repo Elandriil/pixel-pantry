@@ -4,6 +4,7 @@ import { DEFAULT_CONFIG, type Config } from "../../src/config";
 import { openDb } from "../../src/db/db";
 import { TvPresence } from "../../src/http/auth";
 import type { Deps } from "../../src/http/deps";
+import { MissingChecker } from "../../src/library/missingChecker";
 import { Repo } from "../../src/library/repo";
 import { Scanner } from "../../src/library/scanner";
 import { Logger } from "../../src/log";
@@ -63,6 +64,7 @@ export function makeDeps(overrides: Partial<Deps> = {}): TestDeps {
       cfg = c;
     },
     scanner: new Scanner({ repo, tmdb: tmdbFake, probe: probeFake.probe, libraries: () => cfg.libraries, log, now }),
+    missing: new MissingChecker({ db, repo, tmdb: tmdbFake, log, now }),
     tmdb: new TmdbClient({
       apiKey: "test",
       fetchFn: noNetwork,

@@ -54,6 +54,25 @@ const lowConfidence = (title: string) => `${LOW_CONFIDENCE}: ${title}`;
 const isLowConfidence = (row: { match_error: string | null }) => (row.match_error ?? "").startsWith(LOW_CONFIDENCE);
 const genreJson = (genres: { name: string }[]): string => JSON.stringify(genres.map((g) => g.name));
 
+/** Stores TMDB's show details (and its season list) for a show. */
+export function applyTvDetails(repo: Repo, showId: number, d: TmdbTvDetails): void {
+  repo.updateShowMeta(showId, {
+    tmdb_id: d.id,
+    title: d.name,
+    year: yearOf(d.first_air_date),
+    overview: d.overview,
+    poster_path: d.poster_path,
+    backdrop_path: d.backdrop_path,
+    rating: d.vote_average,
+    genres: genreJson(d.genres),
+    first_air_date: d.first_air_date,
+    tmdb_status: d.status ?? null,
+  });
+  for (const s of d.seasons) {
+    repo.upsertSeason(showId, s.season_number, { name: s.name, poster_path: s.poster_path, episode_count: s.episode_count });
+  }
+}
+
 export class Scanner {
   private st: ScanStatus = {
     state: "idle",
@@ -333,29 +352,11 @@ export class Scanner {
         repo.setShowMatchError(show.id, "No TMDB match", this.now());
         return;
       }
-      this.applyTvDetails(show.id, await tmdb.tvDetails(tmdbId));
+      applyTvDetails(repo, show.id, await tmdb.tvDetails(tmdbId));
       repo.setShowMatchError(show.id, matchNote, this.now());
     } catch (err) {
       log.warn("tmdb show match failed", { key: show.parsed_key, error: message(err) });
       repo.setShowMatchError(show.id, message(err), isNotFound(err) ? this.now() : show.match_attempted_at);
-    }
-  }
-
-  private applyTvDetails(showId: number, d: TmdbTvDetails): void {
-    const { repo } = this.deps;
-    repo.updateShowMeta(showId, {
-      tmdb_id: d.id,
-      title: d.name,
-      year: yearOf(d.first_air_date),
-      overview: d.overview,
-      poster_path: d.poster_path,
-      backdrop_path: d.backdrop_path,
-      rating: d.vote_average,
-      genres: genreJson(d.genres),
-      first_air_date: d.first_air_date,
-    });
-    for (const s of d.seasons) {
-      repo.upsertSeason(showId, s.season_number, { name: s.name, poster_path: s.poster_path, episode_count: s.episode_count });
     }
   }
 
@@ -367,7 +368,7 @@ export class Scanner {
   private async refreshShow(show: ShowRow, tmdbId: number): Promise<void> {
     const { repo, tmdb, log } = this.deps;
     try {
-      this.applyTvDetails(show.id, await tmdb.tvDetails(tmdbId));
+      applyTvDetails(repo, show.id, await tmdb.tvDetails(tmdbId));
       // keeps a low-confidence note: refreshing does not make the match any more certain
       repo.setShowMatchError(show.id, show.match_error, this.now());
     } catch (err) {

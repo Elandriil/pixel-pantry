@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Config } from "../config";
+import type { MissingChecker } from "../library/missingChecker";
 import type { Repo } from "../library/repo";
 import type { Scanner } from "../library/scanner";
 import type { Logger } from "../log";
@@ -16,6 +17,8 @@ export interface Deps {
   config: () => Config;
   saveConfig: (c: Config) => void;
   scanner: Scanner;
+  /** Keeps the stored TMDB episode lists current (the "Missing episodes" list reads them). */
+  missing: MissingChecker;
   tmdb: TmdbClient;
   os: OsClient;
   images: ImageStore;

@@ -29,6 +29,8 @@ export type TmdbTvDetails = {
   backdrop_path: string | null;
   vote_average: number;
   genres: { name: string }[];
+  /** "Returning Series", "Ended", "Canceled", ... */
+  status?: string | null;
   seasons: { season_number: number; name: string; episode_count: number; poster_path: string | null }[];
 };
 
